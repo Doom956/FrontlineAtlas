@@ -855,6 +855,13 @@ export interface DropResult {
   guarded?: boolean;
 }
 
+/** "2 buildings destroyed", "1 building damaged" (a supply hub the bombs hurt but left standing) or both. */
+export function buildingsHit(destroyed: number, damaged: number): string {
+  const n = (k: number): string => `${k} building${k === 1 ? '' : 's'}`;
+  if (!damaged) return `${n(destroyed)} destroyed`;
+  return destroyed ? `${n(destroyed)} destroyed, ${damaged} damaged` : `${n(damaged)} damaged`;
+}
+
 /**
  * Bombs fall (the raid part of a strike, airstrike.ts): each hostile building in BOMBER_RADIUS (x Strategic Bombing,
  * x Night Bombing, x `radiusMul`) is destroyed with BOMBER_BUILDING_HIT chance (x payload); each hostile player with
@@ -906,7 +913,7 @@ export function dropBombs(state: GameState, u: Unit, radiusMul = 1, payload = 1,
       destroyed++;
     }
   }
-  damageSupplyHubs(state, u.owner, tile, bombR); // supply hubs still standing in the blast are damaged (supplylines.ts)
+  const damaged = damageSupplyHubs(state, u.owner, tile, bombR); // supply hubs still standing in the blast are damaged (supplylines.ts)
   if (!hitTiles) return out;
   let killed = 0;
   for (const [o, n] of hit) {
@@ -924,7 +931,7 @@ export function dropBombs(state: GameState, u: Unit, radiusMul = 1, payload = 1,
   guardOf(victim);
   const guarded = (sup.get(victim) ?? 1) < 1;
   const head = stealth ? `Stealth strike by ${me.name} on ${state.players[victim].name}` : `${me.name} bombed ${state.players[victim].name}`;
-  const msg = `${head}: ${destroyed} building${destroyed === 1 ? '' : 's'} destroyed, ${Math.round(killed)} troops killed${burnt >= 1 ? `, ${Math.round(burnt)} gold burnt` : ''}${guarded ? superiorityNote() : ''}${flakNote(u)}`;
+  const msg = `${head}: ${buildingsHit(destroyed, damaged)}, ${Math.round(killed)} troops killed${burnt >= 1 ? `, ${Math.round(burnt)} gold burnt` : ''}${guarded ? superiorityNote() : ''}${flakNote(u)}`;
   addEvent(state, 'bombing', msg, [u.owner, ...hit.keys()], tile);
   out.buildings = destroyed;
   out.kills = killed;

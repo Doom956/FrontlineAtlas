@@ -44,6 +44,11 @@ function reachedX(s: GameState, me: Player): number {
 }
 /** How far the armor goal lies past the front (tiles): one spearhead goes about 12, so one or two reach it. */
 export const PUSH_TILES = 10;
+/** Tiles of own land past the armor front. */
+const pushed = (s: GameState, me: Player): number => Math.max(0, reachedX(s, me) - (tutorialTile(s, 'front') % s.map.width));
+/** The armor goal stays on screen this long once reached (s). */
+const PUSH_SHOW_SECONDS = 3.5;
+const reachedAt = new WeakMap<GameState, number>();
 /** An own tank division is on a spearhead (state 3) or driving to start one (2). */
 const onSpearhead = (s: GameState, me: Player): boolean => s.units.some((u) => u.owner === me.id && u.type === 'tankDivision' && u.hp > 0 && u.state === 3);
 
@@ -54,6 +59,7 @@ const lowest = new WeakMap<GameState, number>();
 const refills = new WeakMap<GameState, number>();
 const flags = new WeakMap<GameState, Set<string>>();
 const flag = (s: GameState, k: string): boolean => flags.get(s)?.has(k) ?? false;
+const lower = (s: GameState, k: string): void => void flags.get(s)?.delete(k);
 const raise = (s: GameState, k: string): void => {
   let f = flags.get(s);
   if (!f) flags.set(s, (f = new Set()));
@@ -128,6 +134,13 @@ export const NAVY_CHAPTER: TutorialChapter = {
         topUp(api, { troops: 12000 });
         api.weaken(api.player('islanders'), ISLANDERS);
         api.centre(api.tile('island'));
+        api.clearSelection?.(); // a selected warship would turn the island click into "move the ship"
+      },
+      // the warship appears when its order is delivered, selected: drop that selection once so the first click lands
+      keep: (api, s, me) => {
+        if (flag(s, 'deselected') || !unitsOf(s, me, 'warship')) return;
+        raise(s, 'deselected');
+        api.clearSelection?.();
       },
       done: (s, me) => unitsOf(s, me, 'transport') > 0 || islandTaken(s, me) || [...s.attacks].some((a) => a.attacker === me.id && a.target === tutorialPlayer(s, 'islanders')),
     },
@@ -270,7 +283,12 @@ export const ARMOR_CHAPTER: TutorialChapter = {
       text: `Push ${PUSH_TILES} tiles into their land. Spearhead stopped? Click the division and send it again.`,
       tile: at('push'),
       onEnter: (api) => api.weaken(api.player('foe'), 1500),
-      done: (s, me) => reachedX(s, me) >= (tutorialTile(s, 'front') % s.map.width) + PUSH_TILES,
+      // one spearhead can take 30 tiles at once: the goal stays up for a few seconds with a line that says it worked
+      keep: (_api, s, me) => {
+        if (!reachedAt.has(s) && pushed(s, me) >= PUSH_TILES) reachedAt.set(s, s.tick);
+      },
+      hint: (s, me) => (reachedAt.has(s) ? `Done: your tanks pushed ${pushed(s, me)} tiles into their land.` : null),
+      done: (s) => reachedAt.has(s) && s.tick - (reachedAt.get(s) ?? s.tick) >= PUSH_SHOW_SECONDS * 10,
     },
   ],
 };
@@ -313,6 +331,7 @@ export const DEFENSE_CHAPTER: TutorialChapter = {
       text: 'Enemy tanks drive into your traps and stall. Then win the lost land back: click it.',
       tile: at('tanks'),
       onEnter: (api) => {
+        api.closePanels?.(); // the Research drawer would hide the map the lesson is on
         api.finish(); // the traps are delivered
         const s = api.state();
         api.wake([], { hostile: true }); // the enemy may now attack the player (it stays frozen: only its tanks come)
@@ -403,6 +422,11 @@ export const DIPLOMACY_CHAPTER: TutorialChapter = {
 /** The enemy's Fort is cut off from its supply, or the City (its only link) is damaged. */
 const supplyCut = (s: GameState): boolean => (supplyNetworkOf(s, tutorialPlayer(s, 'foe')).cut?.length ?? 0) > 0 || hubDamaged(s, tutorialPlayer(s, 'foe'), tutorialTile(s, 'city'));
 
+/** Supply: seconds with no bombers in the air before the step tells the player to bomb the City again. */
+const MISS_SECONDS = 30;
+/** A salvo came home (or none was sent) and the City still carries the trains. */
+const missedCity = (s: GameState): boolean => flag(s, 'missed') && !supplyCut(s);
+
 export const SUPPLY_CHAPTER: TutorialChapter = {
   id: 'supply',
   title: 'Supply',
@@ -443,7 +467,14 @@ export const SUPPLY_CHAPTER: TutorialChapter = {
       label: 'Cut the supply',
       text: 'Wait for the bombs. A hit City stops the trains: the Fort is cut off and the enemy front slows.',
       tile: at('city'),
+      target: (s) => (missedCity(s) ? 'strike-bomb || open-forces' : ''),
+      hint: (s) => (missedCity(s) ? 'The bombs did not cut the City. Click Bomb in the bottom bar, then the enemy City again.' : null),
+      onEnter: (api) => began.set(api.state(), api.state().tick),
       keep: (api, s, me) => {
+        // a salvo that flew and is home again, or none flying 30 s after the step began: the City still runs
+        if (unitsOf(s, me, 'bomber') > 0) raise(s, 'flew');
+        else if ((flag(s, 'flew') || s.tick - (began.get(s) ?? s.tick) >= MISS_SECONDS * 10) && !supplyCut(s)) raise(s, 'missed');
+        if (unitsOf(s, me, 'bomber') > 0) lower(s, 'missed');
         const foe = api.player('foe');
         const city = api.tile('city');
         // razed by the bombs: the enemy puts it back at once, still damaged (the cut stands); a spent wing is refilled

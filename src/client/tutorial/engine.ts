@@ -75,6 +75,10 @@ export interface TutorialApi {
   /** ends the spawn phase once the player has placed the start */
   startNow(): boolean;
   openPanel(name: 'build' | 'research' | 'arsenal' | 'forces' | 'doctrine' | 'diplomacy'): void;
+  /** drops the unit selection (a step whose next click must not move the selected ships) */
+  clearSelection?(): void;
+  /** closes the open drawer and the build menu */
+  closePanels?(): void;
   /** brings a tile into view (zooms in a little when far out) */
   centre(tile: number): void;
 }
@@ -93,6 +97,8 @@ export interface TutorialStep {
   target?: string | ((s: GameState) => string);
   /** the tile "Show me" centres and rings (-1 = no button); without a target the ring also shows when the step starts */
   tile?: (s: GameState) => number;
+  /** a different line for the card while the step stalls (e.g. a salvo came back without the goal); null = the step's text */
+  hint?: (s: GameState, me: Player) => string | null;
   /** the Research or Arsenal card that wears the Next flag during this step (the one the text asks for) */
   next?: TechId;
   /** absent = a read-only step with a Next button */

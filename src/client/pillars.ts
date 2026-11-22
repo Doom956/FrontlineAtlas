@@ -612,6 +612,8 @@ export interface PillarSummary {
   tanksSupporting: number;
   wings: number;
   wingsOnMission: number;
+  /** wings with bombers flying right now (the rest stand at their Airfield) */
+  wingsAway: number;
   /** enemy ports your warships blockade */
   blockading: number;
   /** your own ports under blockade */
@@ -620,7 +622,7 @@ export interface PillarSummary {
 
 /** Counts for the Forces drawer's at-a-glance line. */
 export function pillarSummary(state: GameState, me: number): PillarSummary {
-  const out: PillarSummary = { ships: 0, shipsWorking: 0, tanks: 0, tanksSupporting: 0, wings: 0, wingsOnMission: 0, blockading: 0, blockaded: 0 };
+  const out: PillarSummary = { ships: 0, shipsWorking: 0, tanks: 0, tanksSupporting: 0, wings: 0, wingsOnMission: 0, wingsAway: 0, blockading: 0, blockaded: 0 };
   for (const u of state.units) {
     if (u.owner !== me || u.hp <= 0) continue;
     if (u.type === 'warship') {
@@ -635,6 +637,7 @@ export function pillarSummary(state: GameState, me: number): PillarSummary {
     if (b.buildLeft > 0) continue;
     out.wings++;
     if (airMissionOf(state, b) !== 'idle') out.wingsOnMission++;
+    if (state.units.some((u) => u.owner === me && u.type === 'bomber' && u.hp > 0 && u.home === b.tile)) out.wingsAway++;
   }
   out.blockaded = blockadedPorts(state, me).length;
   if (out.ships) for (const b of state.buildings.values()) if (b.type === 'port' && b.owner !== me && b.owner > 0 && portBlockadedBy(state, b.tile) === me) out.blockading++;

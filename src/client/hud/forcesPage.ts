@@ -211,7 +211,7 @@ export class ForcesPage implements DrawerPage {
   private shipBar: GroupBar;
   private airBar: GroupBar;
   private tankBar: GroupBar;
-  /** one line: what each pillar is doing ("3 warships, 2 at work · 1 division on a front · 1 of 2 wings on a mission") */
+  /** one line: what each pillar is doing ("3 warships, 2 at work · 1 division on a front · 1 of 2 wings in the air") */
   private summary = el('p', 'note forces-sum');
   /** the player's named groups of ships and divisions (hud/groupsStrip.ts) */
   private groups: GroupsStrip;
@@ -307,7 +307,7 @@ export class ForcesPage implements DrawerPage {
       const parts: string[] = [];
       if (p.ships) parts.push(`${p.ships} warship${p.ships === 1 ? '' : 's'}, ${p.shipsWorking} at work${p.blockading ? `, ${p.blockading} port${p.blockading === 1 ? '' : 's'} blockaded` : ''}`);
       if (p.tanks) parts.push(`${p.tanks} division${p.tanks === 1 ? '' : 's'}, ${p.tanksSupporting} on a front`);
-      if (p.wings) parts.push(`${p.wingsOnMission} of ${p.wings} air wing${p.wings === 1 ? '' : 's'} on a mission`);
+      if (p.wings) parts.push(p.wingsAway ? `${p.wingsAway} of ${p.wings} air wing${p.wings === 1 ? '' : 's'} in the air` : `${p.wings} air wing${p.wings === 1 ? '' : 's'} at the Airfield`);
       if (p.blockaded) parts.push(`${p.blockaded} of your ports blockaded: sink the ships off them`);
       setText(this.summary, parts.join(' · '));
       this.summary.classList.toggle('hidden', !parts.length);

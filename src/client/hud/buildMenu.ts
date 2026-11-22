@@ -100,6 +100,12 @@ export class QuickPicks {
   constructor(private store: PickStore | null = null) {
     this.load();
   }
+  /** Starts from the defaults and stops saving (a tutorial: the player's own picks stay as they were). */
+  startFresh(): void {
+    this.pinned = [];
+    this.score = {};
+    this.store = null;
+  }
   isPinned(b: BuildingType): boolean {
     return this.pinned.includes(b);
   }

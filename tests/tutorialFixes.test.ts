@@ -30,8 +30,9 @@ import {
   tutorialWeaken,
 } from '../src/sim/tutorialScenario';
 import { isWater } from '../src/sim/types';
+import { buildingsHit } from '../src/sim/units';
 import type { Action, GameState } from '../src/sim/types';
-import { AIR_CHAPTER, ARMOR_CHAPTER, DEFENSE_CHAPTER, DIPLOMACY_CHAPTER, PUSH_TILES, SUPPLY_CHAPTER } from '../src/client/tutorial/chapters';
+import { AIR_CHAPTER, ARMOR_CHAPTER, DEFENSE_CHAPTER, DIPLOMACY_CHAPTER, NAVY_CHAPTER, PUSH_TILES, SUPPLY_CHAPTER } from '../src/client/tutorial/chapters';
 import { QUICK_TUTORIAL } from '../src/client/tutorial/steps';
 import { stepTarget, targetSelectors, TutorialRunner, type TutorialApi, type TutorialChapter, type TutorialUi } from '../src/client/tutorial/engine';
 
@@ -231,6 +232,62 @@ describe('Air and Supply finish with any salvo size', () => {
     run(s, r, 2);
     expect(r.finished).toBe(true);
     expect(tutorialPlace).toBeTypeOf('function');
+  });
+});
+
+describe('Round 2 tutorial fixes', () => {
+  it('Supply: the foe has no flak, so no salvo is turned back', () => {
+    const s = createTutorialGame(undefined, 'supply');
+    expect(s.players[tutorialPlayer(s, 'foe')].techs).not.toContain('flakGuns');
+  });
+
+  it('Supply: a salvo that came home without the cut changes the step text and spotlight', () => {
+    const s = createTutorialGame(undefined, 'supply');
+    for (let k = 0; k < 30; k++) tick(s);
+    const r = at(SUPPLY_CHAPTER, s, 'cut');
+    const st = r.step!;
+    const me = s.players[s.humanId];
+    expect(st.hint?.(s, me)).toBeNull();
+    run(s, r, 35); // no bomber ever flew
+    expect(stepId(r)).toBe('cut');
+    expect(st.hint?.(s, me)).toMatch(/Bomb in the bottom bar/);
+    expect(stepTarget(st, s)).toMatch(/strike-bomb/);
+    expect(st.hint!(s, me)).not.toMatch(/\u2014/);
+  });
+
+  it('Navy: the land step drops the warship selection', () => {
+    const s = createTutorialGame(undefined, 'navy');
+    let cleared = 0;
+    const api = { ...apiFor(s), clearSelection: () => void cleared++ };
+    const r = new TutorialRunner(NAVY_CHAPTER, api);
+    r.update(s, s.players[s.humanId], UI);
+    while (r.step && r.step.id !== 'land') {
+      r.next();
+      r.update(s, s.players[s.humanId], UI);
+    }
+    expect(cleared).toBeGreaterThanOrEqual(1);
+  });
+
+  it('Armor: reaching the goal shows a success line and holds the step a few seconds', () => {
+    const s = createTutorialGame(undefined, 'armor');
+    const r = at(ARMOR_CHAPTER, s, 'push');
+    const me = s.players[s.humanId];
+    const w = s.map.width;
+    const fx = tutorialTile(s, 'front') % w;
+    expect(r.step!.hint?.(s, me)).toBeNull();
+    for (let x = fx; x < fx + 30; x++) s.map.owner[64 * w + x] = me.id; // one spearhead took 30 tiles at once
+    run(s, r, 1);
+    expect(stepId(r)).toBe('push');
+    expect(r.step!.hint?.(s, me)).toMatch(/^Done: your tanks pushed \d+ tiles/);
+    run(s, r, 4);
+    expect(r.finished).toBe(true);
+  });
+
+  it('Bomb results say damaged when a supply hub was hurt but not razed', () => {
+    expect(buildingsHit(0, 0)).toBe('0 buildings destroyed');
+    expect(buildingsHit(0, 1)).toBe('1 building damaged');
+    expect(buildingsHit(2, 0)).toBe('2 buildings destroyed');
+    expect(buildingsHit(1, 2)).toBe('1 building destroyed, 2 damaged');
   });
 });
 

@@ -252,7 +252,7 @@ describe('incoming offers and the Treaties list', () => {
     noteFight(s, 2, 1);
     expect(applyAction(s, 2, { type: 'offerPeace', to: 1, theyGive: 'none', youGive: 'goldSmall' }).ok).toBe(true);
     const o = treatyOffersOf(s, 1)[0];
-    expect(offerSentence(s, o)).toBe('Red asks for peace for 3 min and gives you 1,000 gold');
+    expect(offerSentence(s, o)).toBe('Red offers peace for 3 min and gives you 1,000 gold');
     const s2 = world();
     expect(applyAction(s2, 2, { type: 'offerPact', to: 1, seconds: 360 }).ok).toBe(true);
     expect(offerSentence(s2, treatyOffersOf(s2, 1)[0])).toBe('Red offers a 6 min pact: no attacks either way');

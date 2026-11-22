@@ -131,7 +131,7 @@ export class TutorialOverlay {
   }
 
   /** Draws the runner's view. */
-  render(v: RunnerView, opts: { showMe: boolean; target?: string }): void {
+  render(v: RunnerView, opts: { showMe: boolean; target?: string; hint?: string | null }): void {
     const total = v.chapter.steps.length;
     setText(this.kicker, v.chapter.title);
     if (v.finished) {
@@ -150,7 +150,7 @@ export class TutorialOverlay {
     setVisible(this.card, true);
     const st = v.step;
     setText(this.count, `Step ${v.index + 1} of ${total}`);
-    setText(this.text, st?.text ?? '');
+    setText(this.text, opts.hint || (st?.text ?? ''));
     setVisible(this.showBtn, opts.showMe);
     setVisible(this.nextBtn, !!st && !st.done);
     this.target = opts.target;

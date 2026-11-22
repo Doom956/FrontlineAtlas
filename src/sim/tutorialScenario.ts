@@ -193,8 +193,7 @@ const SPECS: Record<string, ChapterSpec> = {
     tribes: [],
     // the City sits off the middle of the enemy's land, clear of its name on the map
     tiles: { airfield: [44, 64], city: [74, 57], fort: [54, 64], foe: [100, 64] },
-    // Flak on the foe's Fort and City wears the bombers, so a bomb mostly damages the hub instead of razing it
-    techs: [['foe', ['flakGuns']]],
+    // no flak on the foe's Fort and City: an All salvo is never turned back, so one salvo always reaches the City
     buildings: [
       { type: 'airfield', at: [44, 64], owner: 'me', bombers: 4 },
       { type: 'fort', at: [54, 64], owner: 'foe' },

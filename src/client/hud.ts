@@ -713,6 +713,22 @@ export class Hud {
     if (this.drawer.open !== id) this.openDrawer(id);
     if (id === 'research') this.drawer.page<ResearchPage>('research').setTab(name === 'arsenal' ? 'arsenal' : 'research');
   }
+  /** Tutorial mode: the quick bar starts from its defaults (no pins or most-used picks from earlier games) and saves nothing. */
+  tutorialFreshQuickBar(): void {
+    this.bar.quick.picks.startFresh();
+  }
+  /** Tutorial mode: drops the unit selection (the next map click is not "move the selected ships"). */
+  tutorialClearSelection(): void {
+    this.ui.selection = [];
+  }
+  /** Tutorial mode: closes an open drawer or the build menu. */
+  tutorialClosePanels(): void {
+    if (this.bar.quick.menu.open) this.bar.quick.menu.close();
+    if (this.drawer.open) {
+      if (this.drawer.open === 'building') this.ui.selectedTile = -1;
+      this.drawer.hide();
+    }
+  }
   /** Centres a tile (zooms in when far out). */
   centreOn(tile: number): void {
     this.focusTile(tile, true);

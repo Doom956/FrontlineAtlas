@@ -94,10 +94,13 @@ export class TutorialController {
       finish: () => tutorialFinish(self.state(), self.state().humanId),
       startNow: () => tutorialStart(self.state()),
       openPanel: (name) => hud.openTutorialPanel(name),
+      clearSelection: () => hud.tutorialClearSelection(),
+      closePanels: () => hud.tutorialClosePanels(),
       centre: (tile) => {
         if (tile >= 0) hud.centreOn(tile);
       },
     };
+    hud.tutorialFreshQuickBar();
     this.runner = new TutorialRunner(chapter, api);
     this.runner.onChange = () => {
       this.last = -Infinity; // redraw at once
@@ -165,7 +168,13 @@ export class TutorialController {
       if (rv.step && !target && this.showTile() >= 0) this.overlay.ringTile(() => hud.tilePoint(this.showTile()), Infinity);
       else this.overlay.ringTile(() => null, 0);
     }
-    this.overlay.render(rv, { showMe: this.showTile() >= 0, target });
+    let hint: string | null = null;
+    try {
+      hint = (me && rv.step?.hint?.(s, me)) || null;
+    } catch {
+      hint = null;
+    }
+    this.overlay.render(rv, { showMe: this.showTile() >= 0, target, hint });
   }
 
   /** Keeps the spotlight on its element (every frame). */
