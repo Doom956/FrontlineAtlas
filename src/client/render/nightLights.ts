@@ -163,7 +163,19 @@ function streetOf(kind: LightKind, level: number, seed: number): ReturnType<type
   return v;
 }
 
-const rgba = (c: readonly number[], a: number): string => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+/** Fill styles by tone and alpha: a frame asks for the same few thousands of times (one string each, made once). */
+const styles = new Map<readonly number[], Map<number, string>>();
+function rgba(c: readonly number[], a: number): string {
+  let byA = styles.get(c);
+  if (!byA) styles.set(c, (byA = new Map()));
+  let s = byA.get(a);
+  if (s === undefined) {
+    if (byA.size > 512) byA.clear();
+    s = `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+    byA.set(a, s);
+  }
+  return s;
+}
 
 /** One lamp: a square of `size` art pixels (p device px each) with a one-pixel spill round it (device px, top left at X, Y). */
 function lamp(ctx: CanvasRenderingContext2D, X: number, Y: number, p: number, tone: LightTone, a: number, size: 1 | 2 = 1, spill = 0.3): void {
