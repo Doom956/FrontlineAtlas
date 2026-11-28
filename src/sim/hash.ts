@@ -42,6 +42,97 @@ function mixStr(h: number, v: string | null): number {
   for (let k = 0; k < v.length; k++) h = mixInt(h, v.charCodeAt(k));
   return h;
 }
+/**
+ * FNV-1a multiplies by FNV_PRIME once per byte, and h ^ 0 = h, so a run of k zero bytes multiplies h by FNV_PRIME^k
+ * (mod 2^32, exactly what k Math.imul steps give). POW[k] = FNV_PRIME^k: the big zero runs of the tile arrays (water,
+ * unowned land, undug tiles) take one multiply each instead of one per byte. A constant table, not game state.
+ */
+const POW_MAX = 4096;
+const POW = new Int32Array(POW_MAX + 1);
+POW[0] = 1;
+for (let k = 1; k <= POW_MAX; k++) POW[k] = Math.imul(POW[k - 1], FNV_PRIME);
+const P2 = POW[2];
+/** h after k zero bytes. */
+function mixZeros(h: number, k: number): number {
+  while (k > POW_MAX) {
+    h = Math.imul(h, POW[POW_MAX]);
+    k -= POW_MAX;
+  }
+  return k > 0 ? Math.imul(h, POW[k]) : h;
+}
+/**
+ * The bytes of a Uint16 array, each value low byte first, then two zero bytes for an odd last value: the same as
+ * mixInt over a[i] | (a[i + 1] << 16) for each pair and mixInt(a[last]) for an odd last one. Pairs that are both zero
+ * (one 32-bit word, read only to test for zero) and zero bytes are gathered into runs and skipped with POW.
+ */
+function mixU16(h: number, a: Uint16Array): number {
+  const pairs = a.length >> 1;
+  const words = a.byteOffset % 4 === 0 ? new Uint32Array(a.buffer, a.byteOffset, pairs) : null;
+  let zeros = 0;
+  for (let j = 0; j < pairs; j++) {
+    if (words !== null && words[j] === 0) {
+      zeros += 4;
+      continue;
+    }
+    if (zeros) h = mixZeros(h, zeros);
+    zeros = 0;
+    const v0 = a[2 * j];
+    const v1 = a[2 * j + 1];
+    if (v0 < 256 && v1 < 256) {
+      // high bytes zero (player ids under 256): a value's two bytes are (h ^ v) * P * P
+      h = Math.imul(Math.imul(h ^ v0, P2) ^ v1, P2);
+    } else {
+      h = Math.imul(h ^ (v0 & 0xff), FNV_PRIME);
+      h = Math.imul(h ^ (v0 >>> 8), FNV_PRIME);
+      h = Math.imul(h ^ (v1 & 0xff), FNV_PRIME);
+      h = Math.imul(h ^ (v1 >>> 8), FNV_PRIME);
+    }
+  }
+  if (a.length & 1) {
+    const v = a[a.length - 1];
+    if (zeros) h = mixZeros(h, zeros);
+    zeros = 2;
+    h = Math.imul(h ^ (v & 0xff), FNV_PRIME);
+    h = Math.imul(h ^ (v >>> 8), FNV_PRIME);
+  }
+  return mixZeros(h, zeros);
+}
+/**
+ * The bytes of a Uint8 array in groups of four, then each of the last length % 4 bytes followed by three zero bytes:
+ * the same as mixInt over each group of four and mixInt of each last byte, with the zero runs skipped as in mixU16.
+ */
+function mixU8(h: number, a: Uint8Array): number {
+  const groups = a.length >> 2;
+  const words = a.byteOffset % 4 === 0 ? new Uint32Array(a.buffer, a.byteOffset, groups) : null;
+  let zeros = 0;
+  for (let j = 0; j < groups; j++) {
+    if (words !== null && words[j] === 0) {
+      zeros += 4;
+      continue;
+    }
+    for (let i = 4 * j; i < 4 * j + 4; i++) {
+      const b = a[i];
+      if (b === 0) zeros++;
+      else {
+        if (zeros) h = mixZeros(h, zeros);
+        zeros = 0;
+        h = Math.imul(h ^ b, FNV_PRIME);
+      }
+    }
+  }
+  for (let i = groups * 4; i < a.length; i++) {
+    const b = a[i];
+    if (b === 0) zeros++;
+    else {
+      if (zeros) h = mixZeros(h, zeros);
+      zeros = 0;
+      h = Math.imul(h ^ b, FNV_PRIME);
+    }
+    zeros += 3;
+  }
+  return mixZeros(h, zeros);
+}
+
 const PHASE_CODE = { spawn: 1, playing: 2, over: 3 } as const;
 function mixTroops(h: number, t: Troops): number {
   h = mixFloat(h, t.infantry);
@@ -50,6 +141,9 @@ function mixTroops(h: number, t: Troops): number {
 }
 
 /** FNV-1a hash of the simulation state (unsigned 32-bit). Cheap enough to run every few ticks. */
+/** Test reads: the tile array mixes against their plain mixInt form (tests/hash.test.ts). */
+export const hashParts = { mixInt, mixU16, mixU8 };
+
 export function hashState(state: GameState): number {
   let h = FNV_OFFSET;
   h = mixInt(h, state.tick);
@@ -58,18 +152,11 @@ export function hashState(state: GameState): number {
   h = mixInt(h, PHASE_CODE[state.phase]);
   h = mixFloat(h, state.spawnLeft);
   const owner = state.map.owner;
-  // Owners are Uint16: two per 32-bit word.
-  const n = owner.length;
-  let i = 0;
-  for (; i + 1 < n; i += 2) h = mixInt(h, owner[i] | (owner[i + 1] << 16));
-  if (i < n) h = mixInt(h, owner[i]);
-  // Trench dig points (trenches.ts): four bytes per word.
+  // Owners are Uint16: two per 32-bit word (mixInt of each pair, an odd last one alone: its bytes and two zero bytes).
+  h = mixU16(h, owner);
+  // Trench dig points (trenches.ts): four bytes per word, then mixInt of each of the last length % 4 alone.
   const dig = state.trench?.dig;
-  if (dig) {
-    let k = 0;
-    for (; k + 3 < dig.length; k += 4) h = mixInt(h, dig[k] | (dig[k + 1] << 8) | (dig[k + 2] << 16) | (dig[k + 3] << 24));
-    for (; k < dig.length; k++) h = mixInt(h, dig[k]);
-  }
+  if (dig) h = mixU8(h, dig);
   for (const p of state.players) {
     h = mixInt(h, p.id);
     h = mixInt(h, (p.alive ? 1 : 0) | (p.spawned ? 2 : 0));
