@@ -365,6 +365,8 @@ interface GameResult {
   missilesShot: number;
   /** cruise missiles (Naval Mastery): fired, shot down, buildings their blasts destroyed; minute each nation got Naval Mastery */
   cruiseFired?: number;
+  /** of cruiseFired: fired from a submarine (revealed for CRUISE.subRevealSeconds) */
+  cruiseFromSubs?: number;
   cruiseShot?: number;
   cruiseWrecks?: number;
   navalMastery?: number[];
@@ -658,6 +660,7 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
     bombersShot: 0,
     missilesShot: 0,
     cruiseFired: 0,
+    cruiseFromSubs: 0,
     cruiseShot: 0,
     cruiseWrecks: 0,
     navalMastery: [],
@@ -916,7 +919,10 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
           r.firstAtomBy = u.owner;
         }
       } else if (u.type === 'rocket') r.rockets++;
-      else if (u.type === 'cruiseMissile') r.cruiseFired!++;
+      else if (u.type === 'cruiseMissile') {
+        r.cruiseFired!++;
+        if (state.units.find((q) => q.id === u.cargo)?.variant === 'submarine') r.cruiseFromSubs = (r.cruiseFromSubs ?? 0) + 1;
+      }
       else if ((u.type as string) === 'stealthBomber') r.stealthFlown!++;
       else if (u.type === 'bomber') r.bombers++;
       else if (u.type === 'warship') r.warships++;
@@ -1443,7 +1449,7 @@ function report(all: GameResult[], o: Options): void {
     const shot = tot((r) => r.cruiseShot ?? 0);
     console.log(
       `Naval Mastery: in ${nm.filter((v) => v.length).length} of ${rs.length} games (${f1(nm.reduce((a, v) => a + v.length, 0) / n)} nations per game), first at median minute ${f1(median(firstNm))}. ` +
-        `Cruise missiles: ${fired} fired (${f1(fired / n)} per game, in ${rs.filter((r) => (r.cruiseFired ?? 0) > 0).length} games), ${shot} shot down (${pct(shot, fired)}), ` +
+        `Cruise missiles: ${fired} fired (${f1(fired / n)} per game, in ${rs.filter((r) => (r.cruiseFired ?? 0) > 0).length} games; from submarines ${tot((r) => r.cruiseFromSubs ?? 0)} in ${rs.filter((r) => (r.cruiseFromSubs ?? 0) > 0).length} games), ${shot} shot down (${pct(shot, fired)}), ` +
         `${tot((r) => r.cruiseWrecks ?? 0)} buildings destroyed (${f1(tot((r) => r.cruiseWrecks ?? 0) / n)} per game).`,
     );
   }
