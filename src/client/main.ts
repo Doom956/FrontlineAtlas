@@ -1058,7 +1058,7 @@ declare global {
       /** online: the hashes sent to the server, by turn (the last ~120) */
       hashes: () => Record<number, number>;
       /** online: runner and connection details */
-      mp: () => { code: string; playerId: number; nextTurn: number; behind: number; desync: boolean; status: string; latency: number | null; spectator: boolean } | null;
+      mp: () => { code: string; playerId: number; nextTurn: number; behind: number; desync: boolean; status: string; latency: number | null; bestLatency: number | null; spectator: boolean } | null;
       /** online: drops the socket like a network failure (the client reconnects by itself) */
       dropConnection: () => void;
       /** the last loaded save: tick and hash right after its replay, checkpoints compared, whether they matched */
@@ -1110,7 +1110,7 @@ window.__borderfall = {
   mp: () => {
     const m = session?.mp;
     if (!m) return null;
-    return { code: m.code, playerId: m.playerId, nextTurn: m.nextTurn, behind: m.behind, desync: !!m.desync, status: net?.status ?? 'idle', latency: net?.latencyMs ?? null, spectator: m.spectator };
+    return { code: m.code, playerId: m.playerId, nextTurn: m.nextTurn, behind: m.behind, desync: !!m.desync, status: net?.status ?? 'idle', latency: net?.latencyMs ?? null, bestLatency: net?.bestLatencyMs ?? null, spectator: m.spectator };
   },
   dropConnection: () => net?.dropForTest(),
   lastLoad: () => lastLoad,

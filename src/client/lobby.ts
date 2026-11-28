@@ -36,12 +36,23 @@ export function activeLobby(): string | null {
   }
 }
 
+/**
+ * The ping for the status line: the usual round trip, and the best recent one when they are far apart (the network
+ * is quick but this page is busy, so messages wait for it).
+ */
+export function pingText(ms: number | null, best: number | null): string {
+  if (ms === null) return 'Online';
+  const m = Math.round(ms);
+  if (best !== null && ms - best >= 80 && ms >= 2 * best) return `Online · ${m} ms (best ${Math.round(best)} ms)`;
+  return `Online · ${m} ms`;
+}
+
 /** Plain words for the connection state (with the ping when online). */
 export function statusText(net: NetClient | null): { text: string; cls: 'ok' | 'warn' | 'bad' } {
   const st: NetStatus = net ? net.status : 'idle';
   switch (st) {
     case 'online':
-      return { text: net!.latencyMs !== null ? `Online · ${Math.round(net!.latencyMs)} ms` : 'Online', cls: 'ok' };
+      return { text: pingText(net!.latencyMs, net!.bestLatencyMs), cls: 'ok' };
     case 'connecting':
     case 'idle':
       return { text: 'Connecting…', cls: 'warn' };

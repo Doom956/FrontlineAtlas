@@ -59,6 +59,16 @@ export function clientBuildId(): string {
   return `cfg-${(h >>> 0).toString(16)}`;
 }
 
+/** Round trips kept for the shown ping (one every PING_INTERVAL_MS). */
+export const PING_SAMPLES = 5;
+
+/** The middle value of a list (the mean of the two middle ones for an even count). */
+export function middle(xs: readonly number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
 /** The server's WebSocket URL for this page (?server=, then VITE_SERVER_URL, then same origin /ws). */
 export function defaultServerUrl(): string | null {
   if (typeof location === 'undefined') return null;
@@ -80,8 +90,15 @@ export class NetClient {
   readonly clientId: string;
   readonly build: string;
   status: NetStatus = 'idle';
-  /** round trip of the last ping (ms), null before the first pong */
+  /**
+   * Round trip to the server (ms): the middle of the last few pings, so one slow frame on this page (the pong waits
+   * for the page to be free) does not show as lag while lasting lag still does; null before the first pong.
+   */
   latencyMs: number | null = null;
+  /** the shortest of those round trips (ms): about what the network alone takes; null before the first pong */
+  bestLatencyMs: number | null = null;
+  /** the last round trips (ms), oldest first */
+  private rtts: number[] = [];
   /** serverTime ~ Date.now() + clockOffset */
   clockOffset = 0;
   /** reconnect attempts since the last welcome */
@@ -269,6 +286,8 @@ export class NetClient {
       this.ws = null;
       this.clearTimers();
       this.latencyMs = null;
+      this.bestLatencyMs = null;
+      this.rtts = [];
       if (this.stopped) return;
       if (ev.code === CloseCode.Version) return this.setStatus('outdated');
       if (ev.code === CloseCode.Replaced) return this.setStatus('replaced');
@@ -304,7 +323,10 @@ export class NetClient {
     } else if (msg.type === 'pong') {
       if (typeof msg.t === 'number') {
         const rtt = Math.max(0, performance.now() - msg.t);
-        this.latencyMs = this.latencyMs === null ? rtt : this.latencyMs * 0.6 + rtt * 0.4;
+        this.rtts.push(rtt);
+        if (this.rtts.length > PING_SAMPLES) this.rtts.shift();
+        this.latencyMs = middle(this.rtts);
+        this.bestLatencyMs = Math.min(...this.rtts);
         this.clockOffset = msg.serverTime + rtt / 2 - Date.now();
       }
       return;
