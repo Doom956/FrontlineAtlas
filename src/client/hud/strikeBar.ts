@@ -6,17 +6,25 @@
 //   blocked   ready but missing gold, infantry ...: hover or click says what is missing
 // Bombing run, rocket and atom bomb carry their salvo size (x3 / x5 / All, bottom left; right-click cycles it,
 // hud/salvoPicker.ts).
+// Fit: the bar never grows past the screen. The buttons (and the rest of the bar) shrink in two steps (data-fit 1 and 2
+// on the command bar, styles.css); if the smallest size still does not fit, the last strikes move into a "More"
+// button's tray (icon, the word More, a count of what is inside). The tray holds the very same buttons, opens by click
+// or tap, and closes on a click outside or when a strike is picked (hud/strikeFit.ts does the arithmetic).
 // Locked strikes stay out of the bar (the Forces drawer, Y, lists them with how to unlock each); the hotkeys still
 // say why not. Strikes the game's modifiers switch off are hidden for good.
 import type { GameState, Player } from '../../sim/types';
 import { iconDataUrl } from '../icons';
-import { catSpan, pixelStrike } from './pixelIcons';
+import { catSpan, pixelIcon, pixelStrike } from './pixelIcons';
+import { fitStrikes, type FitLevel } from './strikeFit';
 import { aimMastery, MASTERY, MASTERY_ORDER, masteryAiming, masteryStatus, type MasteryId, type MasteryStatus } from '../masteryStrikes';
 import type { IconId } from '../icons';
 import { aimStrike, allStrikes, salvoKindOf, salvoOf, STRIKE_ORDER, STRIKES, strikeOfMode, strikesRevealed, type StrikeId, type StrikeStatus } from '../strikes';
 import { salvoLabel } from '../salvoPrefs';
 import { cycleSalvo, salvoTip } from './salvoPicker';
 import { addKeyLabel, el, flash, setClass, setText, setTip, setVisible, type HudCtx } from './dom';
+
+/** How many shrink sizes the bar has (data-fit 0 = normal; styles.css). */
+const FIT_LEVELS = 3;
 
 interface Btn {
   root: HTMLButtonElement;
@@ -38,6 +46,16 @@ export class StrikeBar {
   private status = new Map<StrikeId, StrikeStatus>();
   /** strikes that turned ready since the last call to takeNewlyReady() */
   private fresh: StrikeId[] = [];
+  /** every button in bar order (strikes, then masteries) */
+  private order: Btn[] = [];
+  private more!: HTMLButtonElement;
+  private moreN!: HTMLElement;
+  private tray!: HTMLElement;
+  /** buttons currently in the tray */
+  private inTray: Btn[] = [];
+  private fitKey = '';
+  private level = 0;
+  private trayOpen = false;
 
   constructor(private ctx: HudCtx) {
     this.el = el('div', 'skbar hidden');
@@ -64,6 +82,7 @@ export class StrikeBar {
         });
       }
       row.append(btn.root);
+      this.order.push(btn);
       this.btns.set(id, btn);
     }
     // the mastery strikes (Air, Naval, Armor Mastery): buttons too, never only a card
@@ -75,8 +94,129 @@ export class StrikeBar {
         this.aimMastery(id);
       });
       row.append(btn.root);
+      this.order.push(btn);
       this.mbtns.set(id, btn);
     }
+    this.buildMore();
+  }
+
+  // ------------------------------------------------------------------------------------------ More tray
+
+  private buildMore(): void {
+    const more = el('button', 'sk sk-more hidden');
+    more.type = 'button';
+    more.dataset.test = 'strike-more';
+    more.setAttribute('aria-label', 'More strikes');
+    more.setAttribute('aria-haspopup', 'true');
+    more.setAttribute('aria-expanded', 'false');
+    const ic = el('span', 'ico sk-ic pi-c pi-strike');
+    ic.innerHTML = pixelIcon('more', 22);
+    this.moreN = el('span', 'sk-n');
+    more.append(ic, el('span', 'sk-w', 'More'), this.moreN);
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setTray(!this.trayOpen);
+    });
+    this.tray = el('div', 'sk-tray hidden');
+    this.tray.dataset.test = 'strikes-more';
+    this.tray.setAttribute('role', 'group');
+    this.tray.setAttribute('aria-label', 'More strikes');
+    // picking a strike closes the tray (its own click handler already started the aiming)
+    this.tray.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.sk')) this.setTray(false);
+    });
+    this.more = more;
+    this.el.append(more, this.tray);
+  }
+
+  /** True while the More tray is open. */
+  get trayShown(): boolean {
+    return this.trayOpen;
+  }
+
+  /** Opens or closes the More tray; a click anywhere outside it closes it. */
+  setTray(open: boolean): void {
+    if (open && !this.inTray.length) open = false;
+    if (open === this.trayOpen) return;
+    this.trayOpen = open;
+    setVisible(this.tray, open);
+    this.more.setAttribute('aria-expanded', String(open));
+    setClass(this.more, 'open', open);
+    if (open) document.addEventListener('pointerdown', this.outside, true);
+    else document.removeEventListener('pointerdown', this.outside, true);
+  }
+
+  private outside = (e: Event): void => {
+    const t = e.target as Node | null;
+    if (t && (this.tray.contains(t) || this.more.contains(t))) return;
+    this.setTray(false);
+  };
+
+  /**
+   * Fits the visible strike buttons into the bar: shrink first, then the last ones into the More tray. Measures the
+   * real layout at each shrink size, so it runs only when something changed (the buttons shown, the screen, the room
+   * the rest of the bar leaves). ~5 Hz from update().
+   */
+  fit(): void {
+    const cmd = this.el.closest<HTMLElement>('.cmdbar');
+    if (!cmd || !this.el.getClientRects().length) return;
+    const vis = this.order.filter((b) => !b.root.classList.contains('hidden'));
+    const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches;
+    const host = cmd.parentElement;
+    const scale = host && host.offsetWidth ? host.getBoundingClientRect().width / host.offsetWidth : 1;
+    const maxW = (window.innerWidth - 24) / (scale || 1);
+    const key = `${vis.map((b) => b.root.dataset.test).join(',')}|${phone ? 'p' : 'd'}|${window.innerWidth}|${scale.toFixed(2)}|${this.level}|${cmd.offsetWidth - this.el.offsetWidth}`;
+    if (key === this.fitKey) return;
+
+    const gap = parseFloat(getComputedStyle(this.el).columnGap) || 0;
+    this.place(vis, vis.length, false); // everything on the bar, More out of the way, to measure
+    const levels: FitLevel[] = [];
+    for (let l = 0; l < FIT_LEVELS; l++) {
+      cmd.dataset.fit = String(l);
+      const widths = vis.map((b) => b.root.offsetWidth);
+      const content = widths.reduce((a, w) => a + w, 0) + gap * Math.max(0, vis.length - 1);
+      let avail: number;
+      if (phone) {
+        // the strikes have a row of their own: its inner width
+        const cs = getComputedStyle(this.el);
+        avail = this.el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      } else avail = maxW - cmd.offsetWidth + content; // what the rest of the bar leaves at this size
+      setVisible(this.more, true);
+      setText(this.moreN, String(vis.length));
+      const more = this.more.offsetWidth;
+      setVisible(this.more, false);
+      levels.push({ widths, avail, more });
+    }
+    const r = fitStrikes(levels, gap);
+    let shown = r.shown;
+    cmd.dataset.fit = String(r.level);
+    this.level = r.level;
+    this.place(vis, shown);
+    // safety net: the real bar must not pass the screen (a font or a rounding the measure missed)
+    if (!phone) while (shown > 0 && cmd.offsetWidth > maxW + 0.5) this.place(vis, --shown);
+    this.fitKey = `${vis.map((b) => b.root.dataset.test).join(',')}|${phone ? 'p' : 'd'}|${window.innerWidth}|${scale.toFixed(2)}|${this.level}|${cmd.offsetWidth - this.el.offsetWidth}`;
+  }
+
+  /** The first `shown` buttons in the row, the rest in the tray; More (with the count) only when the tray has any. */
+  private place(vis: Btn[], shown: number, settle = true): void {
+    this.inTray = vis.slice(shown);
+    for (const b of this.order) {
+      const i = vis.indexOf(b);
+      if (i >= 0 && i >= shown) {
+        if (b.root.parentElement !== this.tray) this.tray.append(b.root);
+      } else if (b.root.parentElement !== this.el) this.el.insertBefore(b.root, this.more);
+    }
+    // keep the row's order (a button that came back from the tray goes to its place)
+    for (const b of this.order) if (b.root.parentElement === this.el) this.el.insertBefore(b.root, this.more);
+    const n = this.inTray.length;
+    setVisible(this.more, n > 0);
+    setText(this.moreN, n > 0 ? String(n) : '');
+    for (const b of this.inTray) this.tray.append(b.root); // tray order = bar order
+    if (!n && settle) this.setTray(false);
+    setTip(
+      this.more,
+      n ? `More strikes (${n}): ${this.inTray.map((b) => b.root.getAttribute('aria-label')).join(', ')}.\nClick to open; pick one to aim it.` : '',
+    );
   }
 
   /** A click on a mastery button: aim when ready, else say why not (one line). */
@@ -123,6 +263,8 @@ export class StrikeBar {
     const cur = strikeOfMode(this.ctx.ui.mode);
     for (const [id, b] of this.btns) setClass(b.root, 'on', id === cur);
     for (const [id, b] of this.mbtns) setClass(b.root, 'on', masteryAiming(this.ctx.ui, id));
+    // a strike being aimed from the tray lights the More button too, so the aiming is never hidden
+    setClass(this.more, 'on', this.inTray.some((b) => b.root.classList.contains('on')));
   }
 
   /** ~5 Hz. */

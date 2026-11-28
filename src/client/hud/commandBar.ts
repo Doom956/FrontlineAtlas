@@ -72,6 +72,7 @@ export class CommandBar {
     this.strikes.update(s, me);
     this.quick.update(s, me);
     this.spend.update(s, me);
+    this.strikes.fit();
   }
 
   /** Every frame: selection highlight follows the build mode. */
@@ -82,6 +83,10 @@ export class CommandBar {
 
   /** Closes the build menu or the spend panel; true if one was open (Esc). */
   closePopups(): boolean {
+    if (this.strikes.trayShown) {
+      this.strikes.setTray(false);
+      return true;
+    }
     if (this.quick.menu.open) {
       this.quick.menu.close();
       return true;

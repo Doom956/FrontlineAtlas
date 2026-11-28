@@ -153,6 +153,8 @@ const LINE: Record<string, string> = {
   mute: '<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4zM16 9.5l5 5M21 9.5l-5 5"/>',
   help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6M12 16.8v.4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  // three squares in a row: "More" (the strikes tray)
+  more: '<path d="M2.5 9.5h5v5h-5zM9.5 9.5h5v5h-5zM16.5 9.5h5v5h-5z"/>',
   exit: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>',
   army: '<path d="M4 4l10 10M20 4L10 14M13.5 16.5l4 4M10.5 16.5l-4 4M16.5 13.5l4 4M7.5 13.5l-4 4"/>',
   diplomacy: '<path d="M3 11l4-4 3 1.5L13 6l4 3 4-1v6l-5 4-2.5-1.5L11 18l-3-2.5L6 16l-3-3z"/><path d="M10 8.5l3.5 3.5M13 10.5l3 3"/>',

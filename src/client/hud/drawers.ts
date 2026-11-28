@@ -71,6 +71,7 @@ import { airfieldVariantLine, factoryVariantLine, reconBlock, reconLabel, reconO
 import { aimStealth, STEALTH_LABEL, stealthBlock, stealthButton, stealthPriceText } from '../stealth';
 import { warshipOrderCost } from '../../sim/navy';
 import { VARIANT_NAMES } from '../../sim/variants';
+import { unitName } from '../forces';
 import { canBuildTankDivision, tankDivisionCost, tankDivisionCount, tankDivisionLimit } from '../../sim/tanks';
 import { SettingsPanel } from '../settings/panel';
 
@@ -1074,14 +1075,19 @@ export class BuildingPage implements DrawerPage {
       add('Send a transport', '', 'transport', () => (ctx.ui.mode = { kind: 'transport', from: tile }), (_ss, _m, bb) => (bb.buildLeft > 0 ? 'Still being built' : '')).dataset.test = 'order-transport';
       if (warships.length) {
         r.append(sectionTitle('Warships'));
-        warships.slice(0, 8).forEach((id, k) => {
+        const perName = new Map<string, number>();
+        warships.slice(0, 8).forEach((id) => {
+          const ship = s.units.find((q) => q.id === id);
+          const nm = ship ? unitName(ship) : 'Warship';
+          const k = perName.get(nm) ?? 0;
+          perName.set(nm, k + 1);
           const row = el('div', 'drow');
           const sel = btn('Select', 'mini', () => {
             ctx.ui.mode = { kind: 'moveWarship', unitId: id };
             ctx.closeDrawer();
           });
           sel.dataset.tip = 'Select it, then click water to send it there';
-          row.append(el('span', 'pname', `Warship ${k + 1}`), sel);
+          row.append(el('span', 'pname', `${nm} ${k + 1}`), sel);
           r.append(row);
         });
       }

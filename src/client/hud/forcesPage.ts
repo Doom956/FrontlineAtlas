@@ -316,12 +316,16 @@ export class ForcesPage implements DrawerPage {
     {
       const rows: RowSpec[] = [];
       const ships = mine.filter((u) => u.type === 'warship');
-      ships.forEach((u, k) => {
+      const perName = new Map<string, number>();
+      ships.forEach((u) => {
+        const nm = unitName(u);
+        const k = perName.get(nm) ?? 0;
+        perName.set(nm, k + 1);
         const sel = (ctx.ui.mode.kind === 'moveWarship' && ctx.ui.mode.unitId === u.id) || ctx.ui.selection.includes(u.id);
         rows.push({
           key: `w${u.id}${u.variant ?? ''}`,
           pic: { unit: 'warship', sprite: { type: u.type, variant: u.variant, owner: me.color } },
-          title: `Warship ${k + 1}`,
+          title: `${nm} ${k + 1}`,
           status: `${STANCE_INFO[warshipStance(u)].name}${(u.vet ?? 0) > 0 ? ` ${'★'.repeat(vetOf(u).level)}` : ''} · Hull ${hpText(u)} · ${warshipOrderLine(s, me.id, u) || unitDoing(s, me, u)}`,
           tile: this.tileOf(s, u),
           warn: u.hp < UNITS.warship.hp,
