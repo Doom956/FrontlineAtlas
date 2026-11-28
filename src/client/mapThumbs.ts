@@ -16,6 +16,15 @@ const done = new Map<ThumbKey, string>();
 const waiting = new Map<ThumbKey, ((url: string) => void)[]>();
 const queue: ThumbKey[] = [];
 let busy = false;
+/** While this says so (a game is being played), previews wait: each one decodes a whole map, a long stall mid-game. */
+let held: () => boolean = () => false;
+/** How often a held queue looks again (ms). */
+const HELD_RETRY_MS = 1000;
+
+/** Previews wait while `fn` is true (main.ts: while a game is played); the queue goes on by itself after. */
+export function holdThumbsWhile(fn: () => boolean): void {
+  held = fn;
+}
 
 /**
  * Draws a map's terrain into a w x h canvas (nearest sample, water a little darker toward the deep), in a map colour

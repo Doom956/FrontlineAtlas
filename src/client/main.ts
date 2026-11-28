@@ -5,6 +5,7 @@ import { setLookOverride, type MapLook } from './render/seasonView';
 import { setSettingsProbes, wireSettings } from './settings/apply';
 import './artlab/gate';
 import './styles.css';
+import { holdThumbsWhile } from './mapThumbs';
 import { loadFonts } from './fonts';
 import { AudioManager } from './audio';
 import { applyAction } from '../sim/actions';
@@ -1125,6 +1126,8 @@ window.__borderfall = {
 };
 
 startBackground();
+// map previews wait while a game is played with the menu hidden (each decodes a whole map: a long stall mid-game)
+holdThumbsWhile(() => !menu.visible && !!session?.human);
 requestAnimationFrame(frame);
 
 // ?lobby=CODE opens the multiplayer page and joins; a page reload during an online game or lobby goes back to it
