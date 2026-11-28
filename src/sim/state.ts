@@ -2,6 +2,7 @@
 import { destroyBuilding, markBuildingsChanged, onBuildingCaptured } from './buildings';
 import { doctrinePerk } from './doctrines';
 import { createTileChanges, recordTileChange } from './changes';
+import { stampOwnerChange } from './ownerStamps';
 import {
   AI_COLORS,
   AI_NAMES,
@@ -607,6 +608,7 @@ export function setOwner(state: GameState, tile: number, newOwner: number): void
   resetTrench(state, tile); // a tile that changes hands starts undug (trenches.ts)
   onOwnerChange(state, tile, old, newOwner);
   recordTileChange(state, tile);
+  stampOwnerChange(state, tile); // supplylines.ts: failed rail routes are searched again only where owners changed
   const players = state.players;
   if (old !== 0) players[old].tiles--;
   if (newOwner !== 0) {

@@ -41,6 +41,7 @@ import { atWar, portBlockadedBy } from './naval2';
 import { atPeace } from './rules';
 import { addEvent } from './state';
 import { hasTech } from './tech';
+import { ownerStamp, ownersChangedSince } from './ownerStamps';
 import { landComponents } from './territory';
 import { isTribe } from './types';
 import type { BuildingType, GameState, MapData, SupplyEventInfo, SupplyHubKind, SupplyNetState } from './types';
@@ -98,6 +99,8 @@ interface Route {
   path: Int32Array | null;
   /** tick of the last search (failed routes are tried again after retrySeconds) */
   tried: number;
+  /** ownerStamp just before that search (-1 = unknown): a failed route whose box saw no owner change since fails again */
+  stamp: number;
 }
 interface Net {
   built: boolean;
@@ -278,11 +281,7 @@ export function railRouteTiles(state: GameState, pid: number, a: number, b: numb
   const ay = (a / w) | 0;
   const bx = b % w;
   const by = (b / w) | 0;
-  const M = L.railMargin;
-  const x0 = Math.max(0, Math.min(ax, bx) - M);
-  const y0 = Math.max(0, Math.min(ay, by) - M);
-  const x1 = Math.min(w - 1, Math.max(ax, bx) + M);
-  const y1 = Math.min(map.height - 1, Math.max(ay, by) + M);
+  const [x0, y0, x1, y1] = routeBox(map, a, b);
   const BW = x1 - x0 + 1;
   const s = scratchOf(state, BW * (y1 - y0 + 1));
   const { g, from, mark, closed } = s;
@@ -380,6 +379,34 @@ export function railRouteTiles(state: GameState, pid: number, a: number, b: numb
   }
   tiles.reverse();
   return Int32Array.from(tiles);
+}
+
+/** The tile box (x0, y0, x1, y1, inclusive) the rail route search between hub tiles a and b looks at. */
+function routeBox(map: MapData, a: number, b: number): [number, number, number, number] {
+  const w = map.width;
+  const ax = a % w;
+  const ay = (a / w) | 0;
+  const bx = b % w;
+  const by = (b / w) | 0;
+  const M = L.railMargin;
+  return [Math.max(0, Math.min(ax, bx) - M), Math.max(0, Math.min(ay, by) - M), Math.min(w - 1, Math.max(ax, bx) + M), Math.min(map.height - 1, Math.max(ay, by) + M)];
+}
+
+/**
+ * The rail route between hub tiles a and b for pid: railRouteTiles, except that a route that failed before and has no
+ * owner change in its search box since cannot succeed now (the search reads only the fixed terrain and the owners in
+ * that box), so it fails again without searching. Same answer either way.
+ */
+function searchRail(state: GameState, pid: number, a: number, b: number, old: Route | undefined): Route {
+  if (old && !old.path && old.stamp >= 0) {
+    const [x0, y0, x1, y1] = routeBox(state.map, a, b);
+    if (!ownersChangedSince(state, x0, y0, x1, y1, old.stamp)) {
+      supplyLinesWork(state).searchesSkipped++;
+      return { path: null, tried: state.tick, stamp: ownerStamp(state) };
+    }
+  }
+  const stamp = ownerStamp(state);
+  return { path: railRouteTiles(state, pid, a, b), tried: state.tick, stamp };
 }
 
 /** True while every land tile of a stored route is still pid's. */
@@ -483,6 +510,8 @@ const floods = new WeakMap<GameState, { par: Int32Array; queue: Int32Array }>();
 export interface SupplyLinesWork {
   relinks: number;
   searches: number;
+  /** failed routes not searched again: no owner changed in their box since (searchRail) */
+  searchesSkipped: number;
   searchNodes: number;
   floods: number;
   floodTiles: number;
@@ -490,7 +519,7 @@ export interface SupplyLinesWork {
 const works = new WeakMap<GameState, SupplyLinesWork>();
 export function supplyLinesWork(state: GameState): SupplyLinesWork {
   let w = works.get(state);
-  if (!w) works.set(state, (w = { relinks: 0, searches: 0, searchNodes: 0, floods: 0, floodTiles: 0 }));
+  if (!w) works.set(state, (w = { relinks: 0, searches: 0, searchesSkipped: 0, searchNodes: 0, floods: 0, floodTiles: 0 }));
   return w;
 }
 
@@ -754,7 +783,7 @@ function relink(state: GameState, pid: number, net: Net): void {
         return false;
       }
       searches--;
-      r = { path: railRouteTiles(state, pid, hubs[lo].tile, hubs[hi].tile), tried: state.tick };
+      r = searchRail(state, pid, hubs[lo].tile, hubs[hi].tile, r);
     }
     used.set(key, r);
     if (!r.path) {
@@ -884,7 +913,7 @@ function relink(state: GameState, pid: number, net: Net): void {
       if (pairs.has(key)) return;
       const fwd = hubs[lo].tile === path[0] ? path : path.slice().reverse();
       pairs.add(key);
-      used.set(key, { path: fwd, tried: state.tick });
+      used.set(key, { path: fwd, tried: state.tick, stamp: -1 });
       links.push({ a: lo, b: hi, sea: false, path: fwd, cut: false });
     });
     // Clusters on a landmass none of the joined hubs is on, with no lane to them: no network there (not cut).
