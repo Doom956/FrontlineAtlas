@@ -3,7 +3,8 @@
 // to the rockets: launchCruise, cruiseReason, cruiseImpact.
 //
 // The AI (aiCruise, from ai.ts airAndMissiles every 8 s): an AI nation with Naval Mastery and loaded warships,
-// destroyers or battleships at war picks the best building of a nation it fights within reach of its ships, known to
+// destroyers, battleships or submarines at war (surface ships fire first: a submarine that fires is revealed for
+// CRUISE.subRevealSeconds) picks the best building of a nation it fights within reach of its ships, known to
 // it (fog of war): SAMs, silos and airfields first (more so near a landing of its own on the way: they would shoot
 // the landing's cover down), then factories, forts, ports, arsenals, cities and the rest. It fires a salvo one
 // larger than the ready SAM shots covering the route and the target (so one gets through), never into more than
@@ -137,6 +138,10 @@ const SHIP_VALUE: Record<string, number> = { carrier: 58, battleship: 48, warshi
 /** SAMs, silos and airfields: what would shoot down or bomb a landing's cover. */
 const LANDING_KINDS: ReadonlySet<BuildingType> = new Set<BuildingType>(['sam', 'silo', 'airfield']);
 
+/** Shooter order: surface ships before submarines (a submarine that fires is revealed for CRUISE.subRevealSeconds). */
+function subLast(a: Unit, b: Unit): number {
+  return (a.variant === 'submarine' ? 1 : 0) - (b.variant === 'submarine' ? 1 : 0);
+}
 /** The nations pid fights now (an attack either way), alive, not allied, not at peace. */
 function foesOf(state: GameState, pid: number): number[] {
   const out = new Set<number>();
@@ -193,7 +198,7 @@ export function aiCruise(state: GameState, pid: number): number {
           const by = (b.tile / w) | 0;
           const inReach = [...free].filter((u) => (u.x - bx) * (u.x - bx) + (u.y - by) * (u.y - by) <= reach2);
           if (!inReach.length) continue;
-          inReach.sort((a, b2) => cruiseDistance(state, a, b.tile) - cruiseDistance(state, b2, b.tile) || a.id - b2.id);
+          inReach.sort((a, b2) => subLast(a, b2) || cruiseDistance(state, a, b.tile) - cruiseDistance(state, b2, b.tile) || a.id - b2.id);
           const cover = samCoverOnRoute(state, pid, inReach[0].x, inReach[0].y, b.tile, true, true).shots;
           if (cover > CRUISE.aiMaxCover || (easy && cover > 0)) continue; // heavy SAM cover: not worth it
           const n = easy ? 1 : cover + 1;
@@ -215,7 +220,7 @@ export function aiCruise(state: GameState, pid: number): number {
       const inReach = [...free].filter((u) => (u.x - s.x) * (u.x - s.x) + (u.y - s.y) * (u.y - s.y) <= reach2);
       if (!inReach.length) continue;
       if (p.gold < c.gold * CRUISE.aiReserve || p.oil < c.oil) continue;
-      inReach.sort((a, b2) => (a.x - s.x) * (a.x - s.x) + (a.y - s.y) * (a.y - s.y) - ((b2.x - s.x) * (b2.x - s.x) + (b2.y - s.y) * (b2.y - s.y)) || a.id - b2.id);
+      inReach.sort((a, b2) => subLast(a, b2) || (a.x - s.x) * (a.x - s.x) + (a.y - s.y) * (a.y - s.y) - ((b2.x - s.x) * (b2.x - s.x) + (b2.y - s.y) * (b2.y - s.y)) || a.id - b2.id);
       const t = unitTileOf(state, s);
       // two missiles at a warship that a hit would not sink, one at a transport or a damaged ship
       const n = easy ? 1 : s.type === 'transport' || s.hp <= CRUISE.shipDamage ? 1 : 2;

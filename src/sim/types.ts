@@ -460,6 +460,11 @@ export interface Unit {
    */
   cruiseReady?: number;
   /**
+   * submarine that fired a cruise missile (units.ts launchCruise): seen by every nation until this tick
+   * (variants.subRevealedTo, CRUISE.subRevealSeconds); absent = never fired
+   */
+  revealedUntil?: number;
+  /**
    * tank division (tanks.ts, armor2.ts): the tick its last spearhead ended, while it may still stand on that
    * spearhead's ground (an automatic mode then pulls it off a thin tip or strikes on from there); cleared by a drive
    * the player orders and by the next spearhead; absent = none

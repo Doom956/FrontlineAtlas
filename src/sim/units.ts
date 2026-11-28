@@ -1107,9 +1107,12 @@ export function launchMissile(state: GameState, playerId: number, siloTile: numb
 
 // ---------- cruise missiles (Naval Mastery; config CRUISE, client and AI in cruise.ts) ----------
 
-/** A warship that can carry cruise missiles: the standard warship, a destroyer or a battleship (not submarines or carriers). */
+/**
+ * A warship that can carry cruise missiles: the standard warship, a destroyer, a battleship or a submarine (a
+ * submarine is revealed for CRUISE.subRevealSeconds when it fires). Carriers carry none.
+ */
 export function cruiseHull(u: Unit): boolean {
-  return u.type === 'warship' && (u.variant === undefined || u.variant === 'destroyer' || u.variant === 'battleship');
+  return u.type === 'warship' && u.variant !== 'carrier';
 }
 
 /** Seconds until the ship's cruise missile cell is loaded (0 = loaded). Pure read. */
@@ -1131,7 +1134,7 @@ export function cruiseShipReason(state: GameState, pid: number, u: Unit | undefi
   if (!p || pid === 0 || !p.alive) return 'No such player';
   if (!u || u.hp <= 0 || u.type !== 'warship') return 'Cruise missiles fly from a warship of yours';
   if (u.owner !== pid) return 'That ship is not yours';
-  if (!cruiseHull(u)) return u.variant === 'submarine' ? 'Submarines carry no cruise missiles' : 'Carriers carry no cruise missiles';
+  if (!cruiseHull(u)) return 'Carriers carry no cruise missiles';
   if (!hasTech(p, 'navalMastery')) return 'Needs Naval Mastery';
   const left = cruiseReloadLeft(state, u);
   if (left > 0) return `Reloading ${Math.ceil(left)} s`;
@@ -1200,6 +1203,7 @@ export function launchCruise(state: GameState, pid: number, shipId: number, tile
   const s = ship!;
   pay(state, pid, 'cruiseMissile');
   s.cruiseReady = state.tick + Math.round(CRUISE.reloadSeconds * TICKS_PER_SECOND);
+  if (s.variant === 'submarine') s.revealedUntil = state.tick + Math.round(CRUISE.subRevealSeconds * TICKS_PER_SECOND); // the launch gives it away
   const u = makeUnit(state, 'cruiseMissile', pid, unitTile(state, s), tile);
   u.x = s.x;
   u.y = s.y;
