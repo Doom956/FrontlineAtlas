@@ -20,12 +20,14 @@
 // and each link's trains run on its piece of that network.
 //
 // Cost: the networks are read again only when their key changes (a coarse tick step, the buildings, the fog view, the
-// cut version and the damaged hubs and sunk convoys); each nation's track network is laid once per set of routes and
-// cached; the rails and yards are baked per square piece of the map (CHUNK_PX art px a side, a couple per frame) and
-// the lanes per lane, each drawn as one scaled image when in view; only trains inside the view are drawn.
+// cut version and the damaged hubs and sunk convoys), and a nation whose network reads the same keeps what was made of
+// it; each nation's track network is laid once per set of routes and cached, and only once the view comes near it (a
+// network far off screen waits: nothing of it could be seen); the rails and yards are baked per square piece of the
+// map (CHUNK_PX art px a side, a couple per frame) and the lanes per lane, each drawn as one scaled image when in view;
+// only trains inside the view are drawn.
 import { SUPPLY_LINES, TICKS_PER_SECOND } from '../../sim/config';
 import { isWater, type GameState } from '../../sim/types';
-import { convoyPhase, cutVersion, supplyNetworkOf } from '../../sim/supplylines';
+import { convoyPhase, cutVersion, supplyNetworkOf, type SupplyNetworkView } from '../../sim/supplylines';
 import type { TrackGround, TrackPixels } from '../art/detailed/buildingLinkArt';
 import { gridOf } from '../art/detailed/grid';
 import { drawBlob } from '../art/detailed/blobs';
@@ -174,6 +176,72 @@ const boxOf = (pts: readonly P[]): [number, number, number, number] => {
 };
 const mixSeed = (a: number, b: number): number => (Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35)) >>> 0;
 
+/** Tiles round the view a network with no laid tracks yet must come within before its tracks are laid. */
+const PENDING_MARGIN = 40;
+
+/** One nation's part of the layer, kept while its network reads the same (SupplyLayer.ownerView). */
+interface OwnerView {
+  /** what the network read as (ownerSig) */
+  sig: string;
+  /** the laid net's key and the laid net (null while pending) */
+  nk: string;
+  laid: TrackNet | null;
+  /** tracks not laid yet: the network lies far outside the view */
+  pending: boolean;
+  /** tile box of the hubs and routes */
+  box: [number, number, number, number];
+  anyRail: boolean;
+  rails: RailView[];
+  tracks: TrackView[];
+  yards: YardView[];
+  lanes: LaneView[];
+  damaged: DamageView[];
+  cut: CutView | null;
+  hubTiles: P[];
+  netKey: string;
+}
+
+/** Route tiles are fixed arrays (the sim makes a new one for a new route): their hash and tile box, worked out once. */
+const routeInfos = new WeakMap<Int32Array, { w: number; hash: number; box: [number, number, number, number] }>();
+function routeInfo(tiles: Int32Array, w: number): { hash: number; box: [number, number, number, number] } {
+  let r = routeInfos.get(tiles);
+  if (r && r.w === w) return r;
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < tiles.length; i++) grow(box, tiles[i] % w, (tiles[i] / w) | 0);
+  r = { w, hash: hashTiles(tiles), box };
+  routeInfos.set(tiles, r);
+  return r;
+}
+function grow(box: [number, number, number, number], x: number, y: number): void {
+  if (x < box[0]) box[0] = x;
+  if (y < box[1]) box[1] = y;
+  if (x > box[2]) box[2] = x;
+  if (y > box[3]) box[3] = y;
+}
+function nearView(box: readonly number[], view: Pick<View, 'x0' | 'y0' | 'x1' | 'y1'>, m: number): boolean {
+  return !(box[2] + m < view.x0 || box[0] - m > view.x1 || box[3] + m < view.y0 || box[1] - m > view.y1);
+}
+const terrainAt =
+  (state: GameState) =>
+  (x: number, y: number): number => {
+    const m = state.map;
+    return x < 0 || y < 0 || x >= m.width || y >= m.height ? 0 : m.terrain[y * m.width + x];
+  };
+
+/**
+ * Everything a nation's part of the layer is made from: the viewer, the fog view where it matters, the map width,
+ * every hub (kind, reached, damaged now and until when), every link (kind, cut, route) and the cut forts.
+ */
+function ownerSig(f: SupplyFrame, pid: number, net: SupplyNetworkView): string {
+  const tick = f.state.tick;
+  const fogged = pid !== f.me && f.me !== 0 && !!f.visible;
+  let s = `${pid === f.me ? 1 : 0}|${f.me === 0 ? 1 : 0}|${fogged ? f.fogGen : -1}|${f.state.map.width}|`;
+  for (const hb of net.hubs) s += `${hb.tile},${hb.kind},${hb.connected ? 1 : 0},${hb.damagedUntil > tick ? hb.damagedUntil : 0};`;
+  s += '|';
+  for (const l of net.links) s += `${l.a},${l.b},${l.kind},${l.cut ? 1 : 0},${l.path ? routeInfo(l.path, f.state.map.width).hash : -1},${l.path ? l.path.length : 0};`;
+  return `${s}|${net.cut.join(',')}`;
+}
+
 interface Sprite {
   cv: HTMLCanvasElement;
   x0: number;
@@ -221,6 +289,10 @@ export class SupplyLayer {
   private budget = BAKES_PER_FRAME;
   private wakes: TrailLayer = detailedWakes.createLayer();
   private shimmer = new Map<string, { bucket: number; box: [number, number, number, number]; cv: HTMLCanvasElement | null; P: number }>();
+  /** per nation: what its network read as last time and what was made of it */
+  private owners = new Map<number, OwnerView>();
+  /** tile boxes of networks whose tracks wait for the view to come near */
+  private pending: [number, number, number, number][] = [];
 
   reset(): void {
     this.rails = [];
@@ -239,136 +311,55 @@ export class SupplyLayer {
     this.shimmer.clear();
     this.wakes.clear();
     this.laneCache.clear();
+    this.owners.clear();
+    this.pending.length = 0;
   }
 
   private laneCache = new Map<string, P[] | null>();
 
   // ----------------------------------------------------------------------------------------------- the networks
 
-  /** Reads the networks again when their key changed. */
+  /** Reads the networks again when their key changed, or when the view came near a network whose tracks wait. */
   update(f: SupplyFrame): void {
     const { state } = f;
     const sn = state.supplyNet;
     const key = `${Math.floor(state.tick / SUPPLY_STEP_TICKS)}:${buildingsKey(state)}:${f.fogGen}:${cutVersion(state)}:${sn?.hubs.length ?? 0}:${sn?.sunk.length ?? 0}:${f.me}:${state.map.width}`;
-    if (key === this.key) return;
+    if (key === this.key && !this.pending.some((b) => nearView(b, f.view, PENDING_MARGIN))) return;
     this.key = key;
     this.computed++;
-    const w = state.map.width;
-    const h = state.map.height;
-    const terrainAt = (x: number, y: number): number => (x < 0 || y < 0 || x >= w || y >= h ? 0 : state.map.terrain[y * w + x]);
     const rails: RailView[] = [];
     const tracks: TrackView[] = [];
     const yards: YardView[] = [];
     const lanes: LaneView[] = [];
     const damaged: DamageView[] = [];
     const cuts: CutView[] = [];
-    const vis = f.visible;
-    const seenTile = (t: number): boolean => !vis || vis(t);
     const nets = new Map<string, TrackNet>();
+    const owners = new Map<number, OwnerView>();
     this.netKey.clear();
     this.hubTiles.clear();
+    this.pending.length = 0;
     for (const p of state.players) {
       if (p.id <= 0 || !p.alive) continue;
       const net = supplyNetworkOf(state, p.id);
       if (!net.hubs.length) continue;
-      const mine = p.id === f.me;
-      const open = (t: number): boolean => mine || f.me === 0 ? true : seenTile(t);
-      const kindOf = new Map<number, (typeof net.hubs)[number]>();
-      for (const hb of net.hubs) kindOf.set(hb.tile, hb);
-      // which way trains run: away from the capital (the walk's distance over live links)
-      const dist = new Map<number, number>();
-      const queue: number[] = [];
-      for (const hb of net.hubs) if (hb.kind === 'capital') (dist.set(hb.tile, 0), queue.push(hb.tile));
-      for (let q = 0; q < queue.length; q++) {
-        for (const l of net.links) {
-          if (l.cut) continue;
-          const other = l.a === queue[q] ? l.b : l.b === queue[q] ? l.a : -1;
-          if (other >= 0 && !dist.has(other)) (dist.set(other, (dist.get(queue[q]) as number) + 1), queue.push(other));
-        }
-      }
-      const hubs: Hub[] = [];
-      const damagedHere = new Set<number>();
-      for (const hb of net.hubs) {
-        if (hb.damagedUntil > state.tick) damagedHere.add(hb.tile);
-        if (hb.damagedUntil > state.tick && open(hb.tile)) damaged.push({ owner: p.id, tile: hb.tile, until: hb.damagedUntil });
-        if (hb.kind !== 'beachhead') hubs.push({ id: hb.tile, type: hb.kind, x: hb.tile % w, y: (hb.tile / w) | 0, owner: p.id });
-      }
-      this.hubTiles.set(p.id, net.hubs.map((hb) => [(hb.tile % w) + 0.5, ((hb.tile / w) | 0) + 0.5] as P));
-      // the rail links laid as one track network (cached while the routes stay)
-      const railLinks = net.links.filter((l) => l.kind === 'rail' && !!l.path && l.path.length >= 2);
-      // every hub's building is a footprint the tracks go round (only a link's own two hubs are run into)
-      const feet = net.hubs.filter((hb) => hb.kind !== 'beachhead').map((hb) => hb.tile);
-      let nk = `${p.id}|${w}|${feet.join(',')}`;
-      for (const l of railLinks) nk += `|${l.a}:${l.b}:${hashTiles(l.path as Int32Array)}`;
-      let laid = this.nets.get(nk);
-      if (!laid) laid = layTracks(railLinks.map((l): TrackLink => ({ a: l.a, b: l.b, tiles: l.path as Int32Array })), w, terrainAt, (x, y) => x >= 0 && y >= 0 && x < w && y < h && state.map.owner[y * w + x] === p.id, feet);
-      nets.set(nk, laid);
-      const visibleRoute = (tiles: ArrayLike<number> | null, a: number, b: number): boolean => {
-        if (mine || f.me === 0 || !vis) return true;
-        if (vis(a) || vis(b)) return true;
-        if (tiles) for (let i = 0; i < tiles.length; i += 4) if (vis(tiles[i])) return true;
-        return false;
-      };
-      for (const l of net.links) {
-        if (l.kind !== 'sea' || !visibleRoute(l.path, l.a, l.b)) continue;
-        const ax = l.a % w;
-        const ay = (l.a / w) | 0;
-        const bx = l.b % w;
-        const by = (l.b / w) | 0;
-        lanes.push({ id: `${p.id}|${l.a}|${l.b}`, owner: p.id, a: l.a, b: l.b, lane: null, tried: false, box: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1], sunk: l.cut });
-      }
-      let anyRail = false;
-      railLinks.forEach((l, i) => {
-        const path = laid.paths[i];
-        if (!path || !visibleRoute(l.path, l.a, l.b)) return;
-        anyRail = true;
-        const len = pathLength(path);
-        const da = dist.get(l.a);
-        const db = dist.get(l.b);
-        const reversed = da !== undefined && db !== undefined ? db < da : db !== undefined && da === undefined;
-        const ha = kindOf.get(l.a);
-        const hb2 = kindOf.get(l.b);
-        // a broken piece a little way out of the damaged end
-        let brk: RailBreak | undefined;
-        if (ha && ha.damagedUntil > state.tick) brk = { line: 0, s0: Math.min(1.2, len * 0.3), s1: Math.min(3.2, len * 0.6) };
-        else if (hb2 && hb2.damagedUntil > state.tick) brk = { line: 0, s0: Math.max(len * 0.4, len - 3.2), s1: Math.max(len * 0.7, len - 1.2) };
-        rails.push({
-          id: `${p.id}|${l.a}|${l.b}`,
-          owner: p.id,
-          a: l.a,
-          b: l.b,
-          path,
-          flow: reversed ? path.slice().reverse() : path,
-          length: len,
-          box: boxOf(path),
-          brk,
-          live: !l.cut && !!ha?.connected && !!hb2?.connected,
-          seed: mixSeed(l.a, l.b),
-        });
-      });
-      if (!anyRail) continue;
-      // the tracks drawn (an enemy's only where some of its network is in view: the whole laid net, it is one picture)
-      let key = nk;
-      const own: Rail[] = [];
-      for (const tr of laid.tracks) {
-        const len = pathLength(tr.path);
-        let brk: RailBreak | undefined;
-        if (tr.hubA && damagedHere.has(tr.a)) brk = { line: 0, s0: Math.min(3.4, len * 0.3), s1: Math.min(5.2, len * 0.5) };
-        else if (tr.hubB && damagedHere.has(tr.b)) brk = { line: 0, s0: Math.max(len * 0.5, len - 5.2), s1: Math.max(len * 0.7, len - 3.4) };
-        if (brk) key += `|x${tr.id}`;
-        tracks.push({ owner: p.id, id: tr.id, path: tr.path, box: boxOf(tr.path), brk });
-        if (tr.hubA || tr.hubB) own.push({ a: tr.a, b: tr.b, path: tr.path, bridges: [] });
-      }
-      // rail yards where three or more tracks run into a hub
-      for (const j of junctions(hubs, own)) {
-        const lines = yardLines(j, 3, 6, 0.44, 2.4);
-        yards.push({ id: `${p.id}|yard|${j.hub}`, owner: p.id, tile: j.hub, lines, box: boxOf(lines.flat()) });
-        key += `|y${j.hub}`;
-      }
-      this.netKey.set(p.id, key);
-      const sources = net.cut.filter((t) => open(t));
-      if (sources.length) cuts.push({ owner: p.id, tiles: sources });
+      // a nation whose network reads the same as last time keeps what was made of it (most keys change for others)
+      const sig = ownerSig(f, p.id, net);
+      let v = this.owners.get(p.id);
+      if (!v || v.sig !== sig || v.pending) v = this.ownerView(f, p.id, net, sig, v);
+      owners.set(p.id, v);
+      if (v.laid) nets.set(v.nk, v.laid);
+      if (v.pending) this.pending.push(v.box);
+      for (const x of v.damaged) damaged.push(x);
+      for (const x of v.lanes) lanes.push(x);
+      this.hubTiles.set(p.id, v.hubTiles);
+      if (!v.anyRail) continue;
+      for (const x of v.rails) rails.push(x);
+      for (const x of v.tracks) tracks.push(x);
+      for (const x of v.yards) yards.push(x);
+      this.netKey.set(p.id, v.netKey);
+      if (v.cut) cuts.push(v.cut);
     }
+    this.owners = owners;
     this.nets = nets;
     // keep a found lane while its two ends stay
     for (const l of lanes) {
@@ -385,6 +376,135 @@ export class SupplyLayer {
     this.damaged = damaged;
     this.cuts = cuts;
     this.pairs.clear();
+  }
+
+  /**
+   * What one nation's network shows: its damaged hubs, sea lanes, rails, laid tracks, yards and cut forts. Laying the
+   * tracks is the costly part: a network with no laid tracks yet that lies wholly outside the view (with a wide margin)
+   * waits until the view comes near it (`pending`); nothing of it could be seen meanwhile.
+   */
+  private ownerView(f: SupplyFrame, pid: number, net: SupplyNetworkView, sig: string, old: OwnerView | undefined): OwnerView {
+    const { state } = f;
+    const w = state.map.width;
+    const h = state.map.height;
+    const vis = f.visible;
+    const seenTile = (t: number): boolean => !vis || vis(t);
+    const mine = pid === f.me;
+    const open = (t: number): boolean => mine || f.me === 0 ? true : seenTile(t);
+    const v: OwnerView = { sig, nk: '', laid: null, pending: false, box: [Infinity, Infinity, -Infinity, -Infinity], anyRail: false, rails: [], tracks: [], yards: [], lanes: [], damaged: [], cut: null, hubTiles: [], netKey: '' };
+    const kindOf = new Map<number, (typeof net.hubs)[number]>();
+    for (const hb of net.hubs) kindOf.set(hb.tile, hb);
+    const hubs: Hub[] = [];
+    const damagedHere = new Set<number>();
+    for (const hb of net.hubs) {
+      if (hb.damagedUntil > state.tick) damagedHere.add(hb.tile);
+      if (hb.damagedUntil > state.tick && open(hb.tile)) v.damaged.push({ owner: pid, tile: hb.tile, until: hb.damagedUntil });
+      if (hb.kind !== 'beachhead') hubs.push({ id: hb.tile, type: hb.kind, x: hb.tile % w, y: (hb.tile / w) | 0, owner: pid });
+      grow(v.box, hb.tile % w, (hb.tile / w) | 0);
+    }
+    v.hubTiles = net.hubs.map((hb) => [(hb.tile % w) + 0.5, ((hb.tile / w) | 0) + 0.5] as P);
+    // the rail links laid as one track network (cached while the routes stay)
+    const railLinks = net.links.filter((l) => l.kind === 'rail' && !!l.path && l.path.length >= 2);
+    // every hub's building is a footprint the tracks go round (only a link's own two hubs are run into)
+    const feet = net.hubs.filter((hb) => hb.kind !== 'beachhead').map((hb) => hb.tile);
+    let nk = `${pid}|${w}|${feet.join(',')}`;
+    for (const l of railLinks) {
+      const info = routeInfo(l.path as Int32Array, w);
+      nk += `|${l.a}:${l.b}:${info.hash}`;
+      grow(v.box, info.box[0], info.box[1]);
+      grow(v.box, info.box[2], info.box[3]);
+    }
+    v.nk = nk;
+    const visibleRoute = (tiles: ArrayLike<number> | null, a: number, b: number): boolean => {
+      if (mine || f.me === 0 || !vis) return true;
+      if (vis(a) || vis(b)) return true;
+      if (tiles) for (let i = 0; i < tiles.length; i += 4) if (vis(tiles[i])) return true;
+      return false;
+    };
+    for (const l of net.links) {
+      if (l.kind !== 'sea' || !visibleRoute(l.path, l.a, l.b)) continue;
+      const ax = l.a % w;
+      const ay = (l.a / w) | 0;
+      const bx = l.b % w;
+      const by = (l.b / w) | 0;
+      // a lane already made keeps its search result (drawGround fills lane and tried)
+      const id = `${pid}|${l.a}|${l.b}`;
+      const had = old?.lanes.find((x) => x.id === id && x.sunk === l.cut);
+      v.lanes.push(had ?? { id, owner: pid, a: l.a, b: l.b, lane: null, tried: false, box: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1], sunk: l.cut });
+    }
+    let laid = this.nets.get(nk) ?? (old && old.nk === nk ? old.laid : null) ?? null;
+    if (!laid && railLinks.length) {
+      if (!nearView(v.box, f.view, PENDING_MARGIN)) {
+        v.pending = true;
+        return v;
+      }
+      laid = layTracks(railLinks.map((l): TrackLink => ({ a: l.a, b: l.b, tiles: l.path as Int32Array })), w, terrainAt(state), (x, y) => x >= 0 && y >= 0 && x < w && y < h && state.map.owner[y * w + x] === pid, feet);
+    }
+    if (!laid) laid = layTracks([], w, terrainAt(state), () => false, feet);
+    v.laid = laid;
+    // which way trains run: away from the capital (the walk's distance over live links)
+    const dist = new Map<number, number>();
+    const queue: number[] = [];
+    for (const hb of net.hubs) if (hb.kind === 'capital') (dist.set(hb.tile, 0), queue.push(hb.tile));
+    for (let q = 0; q < queue.length; q++) {
+      for (const l of net.links) {
+        if (l.cut) continue;
+        const other = l.a === queue[q] ? l.b : l.b === queue[q] ? l.a : -1;
+        if (other >= 0 && !dist.has(other)) (dist.set(other, (dist.get(queue[q]) as number) + 1), queue.push(other));
+      }
+    }
+    const lay = laid;
+    railLinks.forEach((l, i) => {
+      const path = lay.paths[i];
+      if (!path || !visibleRoute(l.path, l.a, l.b)) return;
+      v.anyRail = true;
+      const len = pathLength(path);
+      const da = dist.get(l.a);
+      const db = dist.get(l.b);
+      const reversed = da !== undefined && db !== undefined ? db < da : db !== undefined && da === undefined;
+      const ha = kindOf.get(l.a);
+      const hb2 = kindOf.get(l.b);
+      // a broken piece a little way out of the damaged end
+      let brk: RailBreak | undefined;
+      if (ha && ha.damagedUntil > state.tick) brk = { line: 0, s0: Math.min(1.2, len * 0.3), s1: Math.min(3.2, len * 0.6) };
+      else if (hb2 && hb2.damagedUntil > state.tick) brk = { line: 0, s0: Math.max(len * 0.4, len - 3.2), s1: Math.max(len * 0.7, len - 1.2) };
+      v.rails.push({
+        id: `${pid}|${l.a}|${l.b}`,
+        owner: pid,
+        a: l.a,
+        b: l.b,
+        path,
+        flow: reversed ? path.slice().reverse() : path,
+        length: len,
+        box: boxOf(path),
+        brk,
+        live: !l.cut && !!ha?.connected && !!hb2?.connected,
+        seed: mixSeed(l.a, l.b),
+      });
+    });
+    if (!v.anyRail) return v;
+    // the tracks drawn (an enemy's only where some of its network is in view: the whole laid net, it is one picture)
+    let key = nk;
+    const own: Rail[] = [];
+    for (const tr of laid.tracks) {
+      const len = pathLength(tr.path);
+      let brk: RailBreak | undefined;
+      if (tr.hubA && damagedHere.has(tr.a)) brk = { line: 0, s0: Math.min(3.4, len * 0.3), s1: Math.min(5.2, len * 0.5) };
+      else if (tr.hubB && damagedHere.has(tr.b)) brk = { line: 0, s0: Math.max(len * 0.5, len - 5.2), s1: Math.max(len * 0.7, len - 3.4) };
+      if (brk) key += `|x${tr.id}`;
+      v.tracks.push({ owner: pid, id: tr.id, path: tr.path, box: boxOf(tr.path), brk });
+      if (tr.hubA || tr.hubB) own.push({ a: tr.a, b: tr.b, path: tr.path, bridges: [] });
+    }
+    // rail yards where three or more tracks run into a hub
+    for (const j of junctions(hubs, own)) {
+      const lines = yardLines(j, 3, 6, 0.44, 2.4);
+      v.yards.push({ id: `${pid}|yard|${j.hub}`, owner: pid, tile: j.hub, lines, box: boxOf(lines.flat()) });
+      key += `|y${j.hub}`;
+    }
+    v.netKey = key;
+    const sources = net.cut.filter((t) => open(t));
+    if (sources.length) v.cut = { owner: pid, tiles: sources };
+    return v;
   }
 
   // ----------------------------------------------------------------------------------------------- sprites

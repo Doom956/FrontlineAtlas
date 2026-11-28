@@ -146,6 +146,32 @@ describe('the supply layer', () => {
     L.update(frame(s));
     expect(L.computed).toBe(2);
   });
+  it('a nation whose network reads the same keeps its rails; one far off screen waits for the view to come near', () => {
+    const { s } = chain();
+    const eager = new SupplyLayer();
+    eager.update(frame(s));
+    // another nation builds: the key changes, but nation 1's network reads the same, so its rails are the same objects
+    const before = eager.rails;
+    addBuilding(s, 'city', 2, at(s, 250, 30));
+    eager.update(frame(s));
+    expect(eager.computed).toBe(2);
+    expect(eager.rails).toHaveLength(2);
+    expect(eager.rails.every((r, i) => r === before[i])).toBe(true);
+    // a view far away from every network: nothing laid yet, nothing to draw there
+    const lazy = new SupplyLayer();
+    const far = { x0: 2000, y0: 2000, x1: 2100, y1: 2060 };
+    lazy.update(frame(s, { view: far }));
+    expect(lazy.rails).toHaveLength(0);
+    expect(lazy.tracks).toHaveLength(0);
+    lazy.update(frame(s, { view: far }));
+    expect(lazy.computed).toBe(1);
+    // the view comes near (same key): the tracks are laid now, exactly as an eager layer lays them
+    lazy.update(frame(s, { view: { x0: 150, y0: 0, x1: 250, y1: 60 } }));
+    expect(lazy.computed).toBe(2);
+    expect(lazy.rails.map((r) => [r.id, r.path, r.flow, r.live])).toEqual(eager.rails.map((r) => [r.id, r.path, r.flow, r.live]));
+    expect(lazy.tracks.map((t) => [t.id, t.path])).toEqual(eager.tracks.map((t) => [t.id, t.path]));
+    expect(lazy.cuts).toEqual(eager.cuts);
+  });
   it('a damaged hub: a broken rail piece, no trains, a repair timer, and the fort is cut', () => {
     const { s, factory, fort } = chain();
     damageHub(s, 1, factory.tile, 2);
