@@ -840,14 +840,18 @@ export class Hub implements RoomHost {
     }
   }
 
-  stats(): { sessions: number; rooms: number; games: number; players: number } {
+  stats(): { sessions: number; rooms: number; games: number; players: number; spLinks: number; members: number; turnLogBytes: number } {
     let games = 0;
     let players = 0;
+    let members = 0;
+    let turnLogBytes = 0;
     for (const r of this.rooms.values()) {
       if (r.phase === 'running') games++;
       players += r.connectedPlayers();
+      members += r.members.length;
+      turnLogBytes += r.logBytes;
     }
-    return { sessions: this.sessions.size, rooms: this.rooms.size, games, players };
+    return { sessions: this.sessions.size, rooms: this.rooms.size, games, players, spLinks: this.spLinks.size, members, turnLogBytes };
   }
 
   stop(): void {

@@ -890,3 +890,66 @@ describe('relay server: host pause', () => {
     }
   });
 });
+
+describe('relay server: nothing kept after games end (a server that runs for days)', () => {
+  it('frees finished and empty rooms, their turn logs, spectators, chat and single-player links; /health shows memory', async () => {
+    const srv = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      publicLobbies: false,
+      turnMs: 20,
+      firstTurnDelayMs: 0,
+      sweepMs: 20,
+      emptyGameGraceMs: 60,
+      gameOverLingerMs: 60,
+      lobbyReconnectGraceMs: 60,
+      createLobbyCooldownMs: 0,
+      maxRoomsPerIp: 50,
+      maxConnectionsPerIp: 50,
+      ...quiet,
+    });
+    for (let round = 0; round < 6; round++) {
+      const host = await TestClient.connect(srv.wsUrl);
+      const guest = await TestClient.connect(srv.wsUrl);
+      const watcher = await TestClient.connect(srv.wsUrl);
+      const sp = await TestClient.connect(srv.wsUrl);
+      await host.hello('Host');
+      await guest.hello('Guest');
+      await watcher.hello('Watcher');
+      sp.send({ type: 'spHello', protocol: PROTOCOL_VERSION });
+      await sp.take('spWelcome');
+      // a private game with a guest who leaves on purpose, a spectator and some chat and intents
+      host.send({ type: 'createLobby', settings: { map: { kind: 'generated', type: 'pangaea', size: 'small' }, aiCount: 1, maxPlayers: 4 } });
+      const code = (await host.take('lobbyState')).code;
+      guest.send({ type: 'joinLobby', code });
+      await guest.take('lobbyState');
+      host.send({ type: 'startGame' });
+      await host.take('gameStart');
+      await guest.take('gameStart');
+      watcher.send({ type: 'joinLobby', code });
+      await watcher.take('gameStart');
+      host.send({ type: 'chat', channel: 'all', text: `round ${round}` });
+      host.send({ type: 'intent', action: { type: 'spawn', tile: 1 } });
+      await sleep(60);
+      expect(srv.hub.stats().turnLogBytes).toBeGreaterThan(0);
+      guest.send({ type: 'leaveLobby' });
+      // the rest just drop (closed tabs): the empty game ends after its grace and the room closes after the linger
+      for (const c of [watcher, sp, host]) await c.close();
+      await guest.close();
+    }
+    const end = Date.now() + 5000;
+    while (Date.now() < end && (srv.hub.rooms.size > 0 || srv.hub.sessions.size > 0 || srv.hub.spLinks.size > 0)) await sleep(20);
+    expect(srv.hub.rooms.size).toBe(0);
+    expect(srv.hub.sessions.size).toBe(0);
+    expect(srv.hub.spLinks.size).toBe(0);
+    expect(srv.hub.stats()).toMatchObject({ rooms: 0, games: 0, members: 0, turnLogBytes: 0, spLinks: 0 });
+    const health = (await (await fetch(`http://127.0.0.1:${srv.port}/health`)).json()) as Record<string, unknown>;
+    expect(health).toMatchObject({ ok: true, rooms: 0, sessions: 0 });
+    expect(typeof health.rss).toBe('number');
+    expect(typeof health.heapUsed).toBe('number');
+    expect(health.rss as number).toBeGreaterThan(0);
+    // the owner code is never part of it
+    expect(JSON.stringify(health)).not.toMatch(/admin|code/i);
+    await srv.close();
+  });
+});

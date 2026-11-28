@@ -149,7 +149,9 @@ export async function startServer(partial: Partial<ServerOptions> = {}): Promise
       return;
     }
     if (url === '/health' || url.startsWith('/health?')) {
-      const body = JSON.stringify({ ok: true, uptimeSeconds: Math.round((Date.now() - started) / 1000), ...hub.stats() });
+      // memory in bytes (process.memoryUsage), so a slow leak over days shows; never any secret here
+      const mem = process.memoryUsage();
+      const body = JSON.stringify({ ok: true, uptimeSeconds: Math.round((Date.now() - started) / 1000), ...hub.stats(), rss: mem.rss, heapUsed: mem.heapUsed });
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(body);
       return;
     }

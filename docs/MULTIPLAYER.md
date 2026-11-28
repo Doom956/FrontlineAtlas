@@ -233,7 +233,9 @@ Server environment variables:
 | `ALLOWED_ORIGINS` | any | comma list of page origins allowed to open the WebSocket |
 | `DEV_SERVER_PORT` | 8787 | game server port inside `npm run dev` |
 
-Health check: `GET /health` returns `{"ok":true, "sessions":..., "rooms":..., "games":..., "players":...}`.
+Health check: `GET /health` returns `{"ok":true, "uptimeSeconds":..., "sessions":..., "rooms":..., "games":...,
+"players":..., "spLinks":..., "members":..., "turnLogBytes":..., "rss":..., "heapUsed":...}` (memory in bytes, so a slow
+leak on a server that runs for days shows; no secrets).
 
 ## 4. Where the client finds the server
 
@@ -371,7 +373,10 @@ balance data in `src/sim/config.ts`: clients with other rules never share a lobb
 since code changes that keep the balance data are not caught). A lost connection is retried after 0.3, 1, 2, 4, 8,
 then every 12 s (with jitter); the server resumes the lobby or game (`welcome.resumed`). Close codes 4001 (another
 tab took the seat) and 4003 (other protocol version) stop the retries. A ping every 5 s gives the latency and the
-server clock offset (countdowns). The code of the current lobby or game is kept in localStorage
+server clock offset (countdowns). The latency shown is the middle of the last five round trips: a pong is read only
+when the page is free, so one slow frame would show as lag; lasting lag (a busy page or a slow server) still shows.
+When it is far above the best of those five, the line adds it ("Online · 480 ms (best 62 ms)": the network is quick,
+the page is busy). The code of the current lobby or game is kept in localStorage
 (`borderfall.mp.active`), so reloading the page goes straight back into it.
 
 **Lockstep runner** (`MpGame`, `src/client/mpgame.ts`). On `gameStart` it builds the game (world maps load first;
@@ -402,7 +407,7 @@ and spectators; banners for reconnecting, loading, catching up, out of sync, and
 (abandoned or its time limit).
 
 **Test hooks** (`window.__borderfall`): `hash()` and `turn()` of the game shown, `hashes()` (turn -> hash sent, the
-last 120), `mp()` (code, player id, turns run and queued, desync, connection status, latency, spectator) and
+last 120), `mp()` (code, player id, turns run and queued, desync, connection status, latency, best latency, spectator) and
 `dropConnection()` (closes the socket like a network failure). `tests/e2e/mp.e2e.mjs` uses them: A creates a private
 teams lobby (small map), B joins by code, both pick a team, A starts, both spawn by clicking and play about a minute
 (attacks by clicking, builds), C watches; A, B and C must report the same hashes for the same turns. Then B closes
