@@ -149,7 +149,9 @@ export type { GameMode };
 // breakPact {with}; GameState treaties / treatyOffers / treatyCooldowns / fights and Player.pactBreakerUntil.
 // 24: supply lines (supplylines.ts): forts and beachheads cut off from the capital stop supplying; hits damage hubs;
 // GameState supplyNet; new event kinds. No new Actions (strikes on hubs use the existing ones).
-export const PROTOCOL_VERSION = 25;
+// 25: seasons in the sim (seasons.ts).
+// 26: submarines fire cruise missiles with Naval Mastery (Unit.revealedUntil); faster state hash, same values.
+export const PROTOCOL_VERSION = 26;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;
 /** Longest chat message (characters, after cleaning). */
