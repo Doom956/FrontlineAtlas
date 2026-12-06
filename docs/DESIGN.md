@@ -582,7 +582,8 @@ other root and everything after it lock together ("You chose Destroyers; Carrier
   submarines within `destroyerSonar`, x3 damage to them) -> Battleships (tough, slow, x1.8 price, shells from twice
   as far and harder, long naval support) | Silent service = Submarines (hidden: `unitVisibleTo`, fired at only within
   `subTargetRange` unless a destroyer or recon sees them; x2.5 vs trade ships and transports, longer blockades,
-  richer captures, no shelling or support) -> Carriers (a moving airfield: wings strike anything within
+  richer captures, no shelling or support; with Naval Mastery it fires cruise missiles and is then seen by all for
+  `CRUISE.subRevealSeconds`) -> Carriers (a moving airfield: wings strike anything within
   `carrierAirRange` of one, bombers launch from it; its fighters shoot down planes nearby). Per ship: Unit.variant,
   chosen with `buildWarship.variant` (default: the path's first ship; none before a path = the standard warship).
 - Armor (Mechanization; armorPath): Light Tanks (cheaper, faster, deeper, a 1-tile band, reveal ahead while
@@ -683,7 +684,7 @@ other root and everything after it lock together ("You chose Destroyers; Carrier
     shelters: Azuria's forts cover 140 tiles here: 50% troop losses, 3 buildings take 50% damage"; a pale blue dome
     ring flashes over the blast (`shelter` effect).
 - Mastery (tier 4) in at most `MASTERY_CAP` = 2 of the 4 mastery pillars per game (`masteryLocked`: 'locked-choice',
-  "Mastery 2 of 2 used (Navy, Air)"): Naval (veterancy xp x2, bombardment / support reach x1.3, +2 warships, cruise missiles from warships, destroyers and battleships: section 7), Armor (pockets up to x3
+  "Mastery 2 of 2 used (Navy, Air)"): Naval (veterancy xp x2, bombardment / support reach x1.3, +2 warships, cruise missiles from warships, destroyers, battleships and submarines: section 7), Armor (pockets up to x3
   bigger collapse, x1.5 troops lost in them), Air (every wing x1.5 bombers, and the stealth strike: section 7).
 AIs (variantsAI.ts): a fork by the map and personality (enemy trade and ports -> silent service; forts and mountains
 -> heavy tanks; enemy cities and factories -> heavy bombers; plus a per-game hash), the committed pillar's path right
@@ -976,12 +977,16 @@ pillar sticks once a mastery or path upgrade is in; a mastery only jumps the res
   slots (one reload `SILO_COOLDOWN` = 30 s each, reloading L times as fast; an atom bomb uses `ATOM_SILO_SLOTS` = 2 slots, so a silo
   cannot spam nukes). Can fire by itself (auto-fire, below).
 - **Cruise missile** (Naval Mastery; units.ts `launchCruise`, cruise.ts, config `CRUISE` and `UNITS.cruiseMissile`;
-  Action `cruiseMissile {ship, tile}`, protocol 21; anti-ship and sea-skimming protocol 22): a small rocket fired from a warship, destroyer or battleship
-  (not submarines or carriers) of a nation with Naval Mastery, at land within `CRUISE.reach` (50 tiles, a deep coastal
+  Action `cruiseMissile {ship, tile}`, protocol 21; anti-ship and sea-skimming protocol 22): a small rocket fired from a warship, destroyer, battleship
+  or submarine (not carriers: "Carriers carry no cruise missiles") of a nation with Naval Mastery, at land within `CRUISE.reach` (50 tiles, a deep coastal
   belt, beyond a warship's own `WARSHIP_RANGE` 35) of the ship. Radius
   `CRUISE.radius` 6 (a rocket's is 7): hostile buildings in it destroyed, troops killed by the rocket rule
   (`ROCKET_TROOP_KILL` x the army share living there, at least `CRUISE.killMin` 12000). 700 gold + 60 oil per
-  missile; each ship reloads its cell for `CRUISE.reloadSeconds` (20 s, `Unit.cruiseReady`, hashed). It flies straight
+  missile; each ship reloads its cell for `CRUISE.reloadSeconds` (20 s, `Unit.cruiseReady`, hashed). A submarine
+  that fires is revealed to every nation for `CRUISE.subRevealSeconds` (8 s, `Unit.revealedUntil`, hashed;
+  variants.subFiredReveal inside subRevealedTo, so the map, fog.unitSeen, navalCanTarget, batteries and anti-ship
+  missiles all see it and fire at it like any ship), then hides again (so the Submarine path, which reaches the
+  mastery through Carriers, gets use of it). It flies straight
   from the ship at 35 tiles/s (a rocket flies 55) and SAMs shoot it down like a rocket: 1 hp, the rockets' place in
   the interception order. Validated like a rocket: not own land, not an ally, no peace time; noNukes does not touch it;
   under fog of war a player may fire at land out of sight (the sim judges by the real owner), the AI only at buildings
@@ -990,7 +995,8 @@ pillar sticks once a mastery or path upgrade is in; a mastery only jumps the res
   in reach of its loaded ships (SAMs, silos and airfields first, more so within `aiLandingNear` 30 tiles of a landing
   of its own on the way; then factories, forts, ports, arsenals, cities and the rest), fires a salvo one larger than
   the ready SAM shots covering the route and target, never into more than `aiMaxCover` (2) of them, and keeps
-  `aiReserve` (2) missile prices in gold; Easy AIs fire one at a time, only with no SAM cover, and never at a human.
+  `aiReserve` (2) missile prices in gold; surface ships fire before submarines (a salvo uses a submarine only when
+  no surface ship in reach is left, and a player's click does the same); Easy AIs fire one at a time, only with no SAM cover, and never at a human.
   A human's ships never fire by themselves: the Cruise button of the bottom bar (next to Rocket and Atom bomb; the ship
   card and the orders bar have it too) enters a target mode; the click fires from the nearest loaded ship in reach.
   Sea-skimming (Defense part 3): on its way only SAM sites within `CRUISE.skimRadius` (15) tiles of the target can

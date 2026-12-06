@@ -48,7 +48,7 @@ export const MASTERY: Record<MasteryId, MasteryInfo> = {
     label: 'Cruise',
     icon: 'rocket',
     art: 'cruise',
-    what: `Every loaded warship, destroyer and battleship can fire one at enemy land within ${CRUISE.reach} tiles of the ship: wrecks buildings within ${CRUISE.radius} tiles and kills troops.`,
+    what: `Every loaded warship, destroyer, battleship and submarine can fire one at enemy land within ${CRUISE.reach} tiles of the ship: wrecks buildings within ${CRUISE.radius} tiles and kills troops. A submarine that fires is seen by every enemy for ${CRUISE.subRevealSeconds} s.`,
     counter: 'SAM sites shoot cruise missiles down like rockets.',
   },
   blitz: {
@@ -125,7 +125,7 @@ function cruiseStatus(state: GameState, me: Player): MasteryStatus {
   out.show = true;
   const ids = ownShipIds(state, me.id);
   const ships = cruiseShips(state, me.id, ids);
-  if (!ships.length) return { ...out, line: 'Build a warship: cruise missiles fly from warships, destroyers and battleships' };
+  if (!ships.length) return { ...out, line: 'Build a warship: cruise missiles fly from warships, destroyers, battleships and submarines (not carriers)' };
   const b = cruiseButton(state, me, ids);
   const loaded = ships.filter((u) => cruiseReloadLeft(state, u) <= 0).length;
   if (b.ok) return { ...out, state: 'ready', count: loaded, line: `${b.line} ${loaded} of ${ships.length} ship${ships.length === 1 ? '' : 's'} loaded, ${cruisePriceText(state, me.id)} each.` };

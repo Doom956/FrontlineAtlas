@@ -25,7 +25,7 @@ export function cruisePriceText(state: GameState, pid: number): string {
   return `${formatCount(c.gold)} gold, ${formatCount(c.oil)} oil`;
 }
 
-/** The ships of `ids` (own, alive) that carry cruise missiles: warships, destroyers and battleships. */
+/** The ships of `ids` (own, alive) that carry cruise missiles: warships, destroyers, battleships and submarines. */
 export function cruiseShips(state: GameState, me: number, ids: readonly number[]): Unit[] {
   const set = new Set(ids);
   return state.units.filter((u) => set.has(u.id) && u.owner === me && u.hp > 0 && cruiseHull(u));
@@ -41,8 +41,32 @@ export interface CruiseButton {
   why: string;
 }
 
-/** Where the Cruise missile button of these ships stands now. */
+/** The warning a submarine's cruise line carries: firing gives it away. */
+export const SUB_REVEAL_LINE = `A submarine that fires is seen by every enemy for ${CRUISE.subRevealSeconds} s.`;
+
+/**
+ * The ship a click fires from: loaded ships in reach first, then surface ships before submarines (a submarine that
+ * fires is revealed), then the nearest, then by id.
+ */
+function shooterOrder(state: GameState, tile: number) {
+  return (a: Unit, b: Unit): number => {
+    const da = cruiseDistance(state, a, tile);
+    const db = cruiseDistance(state, b, tile);
+    const ra = da <= CRUISE.reach ? 0 : 1;
+    const rb = db <= CRUISE.reach ? 0 : 1;
+    const sa = a.variant === 'submarine' ? 1 : 0;
+    const sb = b.variant === 'submarine' ? 1 : 0;
+    return ra - rb || sa - sb || da - db || a.id - b.id;
+  };
+}
+
+/** Where the Cruise missile button of these ships stands now (with a submarine among them: the line warns that firing reveals it). */
 export function cruiseButton(state: GameState, me: Player, ids: readonly number[]): CruiseButton {
+  const out = cruiseButtonState(state, me, ids);
+  if (out.show && cruiseShips(state, me.id, ids).some((u) => u.variant === 'submarine')) out.line = `${out.line}${/\.$/.test(out.line) ? '' : '.'} ${SUB_REVEAL_LINE}`;
+  return out;
+}
+function cruiseButtonState(state: GameState, me: Player, ids: readonly number[]): CruiseButton {
   const ships = cruiseShips(state, me.id, ids);
   const out: CruiseButton = { show: false, ok: false, line: '', why: '' };
   if (!ships.length || state.phase !== 'playing') return out;
@@ -121,7 +145,7 @@ export function cruiseTarget(state: GameState, me: Player, ids: readonly number[
   if (!ships.length) return { ...out, reason: 'No ship of yours carries cruise missiles' };
   const loaded = ships.filter((u) => cruiseReloadLeft(state, u) <= 0);
   const pool = loaded.length ? loaded : ships;
-  const ship = [...pool].sort((a, b) => cruiseDistance(state, a, tile) - cruiseDistance(state, b, tile) || a.id - b.id)[0];
+  const ship = [...pool].sort(shooterOrder(state, tile))[0];
   out.ship = ship;
   const fog = activeFog(state);
   const hidden = !!fog && !fog.visible(tile);
@@ -177,6 +201,10 @@ export function cruiseClick(state: GameState, me: Player, ids: readonly number[]
 
 /** The cursor card's body for an ok target: what it hits ("Wrecks 2 buildings of Azuria within 4 tiles"). */
 export function cruiseBody(state: GameState, t: CruiseTarget): string {
+  const body = cruiseHitText(state, t);
+  return t.ship?.variant === 'submarine' ? `${body} Fires from your submarine: it is seen for ${CRUISE.subRevealSeconds} s.` : body;
+}
+function cruiseHitText(state: GameState, t: CruiseTarget): string {
   if (t.target) {
     const s = t.target;
     const who = nationName(state, s.owner);
@@ -184,7 +212,7 @@ export function cruiseBody(state: GameState, t: CruiseTarget): string {
     const hp = Math.max(0, s.hp - CRUISE.shipDamage);
     return `Anti-ship: the missile homes on the ${s.variant ?? "warship"} of ${who}: -${CRUISE.shipDamage} hp (${fmtHp(s.hp)} left now, ${hp > 0 ? `${fmtHp(hp)} after` : 'sunk'}). ${cruisePriceText(state, state.humanId)}.`;
   }
-  if (t.blind) return `Radius ${t.radius} tiles. Out of sight: you will see what it hit when it lands`;
+  if (t.blind) return `Radius ${t.radius} tiles. Out of sight: you will see what it hit when it lands.`;
   const who = t.victim > 0 ? ` of ${nationName(state, t.victim)}` : '';
   const b = t.enemyBuildings;
   return `${b ? `Wrecks ${b} building${b === 1 ? '' : 's'}${who}` : `No buildings${who}`} within ${t.radius} tiles, kills troops there. ${cruisePriceText(state, state.humanId)}.`;

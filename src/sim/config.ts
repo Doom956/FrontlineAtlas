@@ -513,7 +513,7 @@ export const TECHS: Record<TechId, TechInfo> = {
   heavyBombers: { name: 'Heavy Bombers', tier: 3, science: 2200, gold: 1000, requires: ['flight'], exclusiveGroup: 'airDoctrine', description: 'Your bombers become heavy bombers: strategic raids hit 70% harder, 50% longer range, one more hit; front support is weaker.' },
   mechInfantry: { name: 'Mechanized Infantry', tier: 3, science: 2200, gold: 1000, requires: ['mechanization'], description: 'Infantry rides with your tanks: spearheads lose 15% less, and the land they take holds (attacks on it cost 40% more for a minute).' },
   reconPlanes: { name: 'Recon Planes', tier: 3, science: 1500, gold: 800, requires: ['flight'], description: 'Airfields fly recon: reveal enemy armies, doctrines, buildings and submarines in a wide circle for 40 seconds. Enemy fighters shoot recon planes down on the way.' },
-  navalMastery: { name: 'Naval Mastery', tier: 5, science: 8000, gold: 3000, requires: ['navigation'], requiresAny: ['battleships', 'carriers'], description: 'Mastery: warships earn veterancy twice as fast; bombardment and naval support reach 30% further; +2 warships; warships, destroyers and battleships fire cruise missiles at the coast.' },
+  navalMastery: { name: 'Naval Mastery', tier: 5, science: 8000, gold: 3000, requires: ['navigation'], requiresAny: ['battleships', 'carriers'], description: 'Mastery: warships earn veterancy twice as fast; bombardment and naval support reach 30% further; +2 warships; warships, destroyers, battleships and submarines fire cruise missiles at the coast (a submarine is revealed for 8 s when it fires).' },
   armorMastery: { name: 'Armor Mastery', tier: 5, science: 8000, gold: 3000, requires: ['mechanization'], requiresAny: ['deepRaids', 'siegeTanks'], description: 'Mastery: encirclements collapse pockets three times as big and destroy more of the troops caught in them.' },
   // ---- Arsenal Defense row (defense.ts; numbers in the DEFENSE block): no buildings of its own, it arms Forts and Cities ----
   flakGuns: { name: 'Flak Guns', tier: 3, science: 2200, gold: 1000, requires: ['fortification'], exclusiveGroup: 'defenseDoctrine', description: 'Your finished Forts and Cities fire flak: enemy bombers, ground-attack planes and cargo planes flying through lose up to 65% of their effect, and badly hit ones turn home. Rockets, missiles and recon planes fly too fast or too high.' },
@@ -619,7 +619,7 @@ export const UNITS: Record<UnitType, UnitInfo> = {
   fighter: { name: 'Fighter', speed: 40, gold: 400, iron: 20, oil: 20, hp: 1, tech: 'flight' },
   rocket: { name: 'Rocket', speed: 55, gold: 900, iron: 60, oil: 30, hp: 1, tech: 'rocketry' },
   atomBomb: { name: 'Atom bomb', speed: 35, gold: 6000, iron: 300, oil: 150, hp: 2, tech: 'nuclearFission' },
-  /** fired from a warship, destroyer or battleship (CRUISE below): a little slower than a rocket, paid per missile */
+  /** fired from a warship, destroyer, battleship or submarine (CRUISE below): a little slower than a rocket, paid per missile */
   cruiseMissile: { name: 'Cruise missile', speed: 35, gold: 700, iron: 0, oil: 60, hp: 1, tech: 'navalMastery' },
   /** paratrooper drop: the price is paid per drop */
   transportPlane: { name: 'Cargo plane', speed: 30, gold: 400, iron: 0, oil: 30, hp: 1, tech: 'flight' },
@@ -779,6 +779,8 @@ export const CRUISE = {
   shipDamage: 1.5,
   /** the missile hits the ship if it is within shipHit tiles when the missile arrives (it homes on the ship meanwhile) */
   shipHit: 2,
+  /** a submarine that fires one is seen by everyone (and fired at like any ship) for this many seconds (Unit.revealedUntil) */
+  subRevealSeconds: 8,
 } as const;
 export const SAM_COOLDOWN = 4; // seconds to reload one shot (each shot is a sure hit; a level-L SAM holds L shots)
 /** Seconds an airfield's fighters need between interceptions, divided by the fighters stationed there. */

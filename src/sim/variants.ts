@@ -6,7 +6,8 @@
 //   destroyer   fast, cheap; sonar reveals submarines nearby and hits them very hard; weak shelling
 //   battleship  slow, expensive, tough; shells coast from twice as far and much harder; long naval support
 //   submarine   hidden (techtree.unitVisibleTo) and only fired at up close (or by destroyers); hits trade ships and
-//               transports much harder; longer blockades, richer captures; never shells, gives no support
+//               transports much harder; longer blockades, richer captures; never shells, gives no support; with
+//               Naval Mastery it fires cruise missiles and is seen by all for CRUISE.subRevealSeconds (subFiredReveal)
 //   carrier     a moving airfield: air wings strike targets within carrierAirRange of it (the bombers launch from it,
 //               airwings.ts); its fighters shoot down planes nearby (techtree.interceptByCarriers); long support
 // Armor (per player: the path; every division of the owner is that variant, Unit.variant mirrors it for the UI)
@@ -203,9 +204,16 @@ function sonarAt(state: GameState, viewer: number, x: number, y: number): boolea
   }
   return false;
 }
-/** Submarine `sub` is revealed to `viewer` by its destroyers' sonar or a recon flight (techtree.unitVisibleTo). */
+/** Submarine u fired a cruise missile and is seen by everyone until Unit.revealedUntil (units.ts launchCruise)? Pure read. */
+export function subFiredReveal(state: GameState, u: Unit): boolean {
+  return u.revealedUntil !== undefined && u.revealedUntil > state.tick;
+}
+/**
+ * Submarine `sub` is revealed to `viewer` by its destroyers' sonar, a recon flight or its own cruise missile launch
+ * (subFiredReveal) (techtree.unitVisibleTo, navalCanTarget).
+ */
 export function subRevealedTo(state: GameState, viewer: number, sub: Unit): boolean {
-  return sonarAt(state, viewer, sub.x, sub.y) || revealedAt(state, viewer, sub.x, sub.y);
+  return subFiredReveal(state, sub) || sonarAt(state, viewer, sub.x, sub.y) || revealedAt(state, viewer, sub.x, sub.y);
 }
 /**
  * May warship `shooter` fire at / chase ship `target`? Everything but a submarine: yes. A submarine only when it is

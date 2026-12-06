@@ -541,9 +541,9 @@ export function guideTips(): GuideTip[] {
       done: (c) => c.me.stealthReady !== undefined,
     },
     {
-      // Naval Mastery: warships, destroyers and battleships carry cruise missiles (the Cruise button of the bottom bar)
+      // Naval Mastery: warships, destroyers, battleships and submarines carry cruise missiles (the Cruise button of the bottom bar)
       id: 'cruise',
-      text: `Naval Mastery: your warships carry cruise missiles. Click Cruise in the bottom bar, then enemy land up to ${CRUISE.reach} tiles from a ship.`,
+      text: `Naval Mastery: your warships and submarines carry cruise missiles. Click Cruise in the bottom bar, then enemy land up to ${CRUISE.reach} tiles from a ship. A submarine that fires is seen for ${CRUISE.subRevealSeconds} s.`,
       target: 'strike-cruise',
       when: (c) => playing(c) && hasTech(c.me, 'navalMastery') && c.s.units.some((u) => u.owner === c.me.id && u.hp > 0 && cruiseHull(u)) && (ownAttack(c.s, c.me) || attackOnMe(c.s, c.me) !== null),
       done: (c) => c.s.units.some((u) => u.owner === c.me.id && u.cruiseReady !== undefined),

@@ -64,7 +64,7 @@ const missiles = (s: GameState): Unit[] => s.units.filter((u) => u.type === 'cru
 const fire = (s: GameState, u: Unit, tile: number) => applyAction(s, u.owner, { type: 'cruiseMissile', ship: u.id, tile });
 
 describe('cruise missile: validation', () => {
-  it('needs your own warship, destroyer or battleship, Naval Mastery, a loaded cell, reach and the price', () => {
+  it('needs your own warship, destroyer, battleship or submarine, Naval Mastery, a loaded cell, reach and the price', () => {
     const s = game();
     const mine = ship(s, 1, 70, 32);
     const theirs = ship(s, 2, 100, 50);
@@ -84,9 +84,9 @@ describe('cruise missile: validation', () => {
     expect(fire(s2, a, at(s2, 55, 20)).reason).toBe('That is your own land');
     formAlliance(s2, 1, 2);
     expect(fire(s2, a, target).reason).toBe('You cannot fire at an ally');
-    // hulls: no submarines or carriers
+    // hulls: no carriers (submarines fire and are revealed: subCruise.test.ts)
     const s3 = game();
-    expect(fire(s3, ship(s3, 1, 70, 32, 'submarine'), target).reason).toBe('Submarines carry no cruise missiles');
+    expect(fire(s3, ship(s3, 1, 70, 32, 'submarine'), target).ok).toBe(true);
     expect(fire(s3, ship(s3, 1, 72, 32, 'carrier'), target).reason).toBe('Carriers carry no cruise missiles');
     expect(fire(s3, ship(s3, 1, 74, 32, 'destroyer'), target).ok).toBe(true);
     expect(fire(s3, ship(s3, 1, 76, 32, 'battleship'), target).ok).toBe(true);
