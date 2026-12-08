@@ -1175,13 +1175,14 @@ function hsv(h: number, s: number, v: number): [number, number, number] {
   return [Math.round(rgb[0] * 255), Math.round(rgb[1] * 255), Math.round(rgb[2] * 255)];
 }
 /**
- * Nation colours: solid, saturated and well apart. The first 16 are hand-picked; the rest walk the hue circle by the
+ * Nation colours: solid, saturated and well apart. The first 16 are hand-picked (none is a light or sky blue, so the
+ * player's default blue [64, 160, 255] stands alone; state.ts also skips any that look like a human's colour); the rest walk the hue circle by the
  * golden ratio with alternating saturation and brightness, so neighbours in the list never look alike.
  */
 export const AI_COLORS: [number, number, number][] = [
-  [220, 60, 60], [60, 110, 230], [240, 190, 40], [150, 70, 200], [40, 190, 170], [240, 120, 40],
-  [230, 90, 170], [120, 200, 60], [140, 90, 50], [70, 80, 110], [0, 150, 220], [200, 200, 80],
-  [170, 40, 90], [60, 160, 90], [210, 140, 220], [140, 170, 230],
+  [220, 60, 60], [30, 40, 130], [240, 190, 40], [150, 70, 200], [40, 190, 170], [240, 120, 40],
+  [230, 90, 170], [120, 200, 60], [140, 90, 50], [70, 80, 110], [120, 120, 40], [200, 200, 80],
+  [170, 40, 90], [60, 160, 90], [210, 140, 220], [220, 170, 150],
   ...Array.from({ length: 72 }, (_, k): [number, number, number] =>
     hsv(0.07 + k * 0.6180339887, k % 3 === 0 ? 0.85 : k % 3 === 1 ? 0.6 : 0.75, k % 2 === 0 ? 0.88 : 0.68),
   ),

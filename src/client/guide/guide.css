@@ -106,6 +106,27 @@
   color: var(--text);
 }
 
+/* the top strip over an open panel (bar.ts `chip`): one line, text cut short, so it never reaches the panel below */
+.guide-bar.chip {
+  flex-wrap: nowrap;
+  min-height: 36px;
+  padding: 3px 3px 3px 10px;
+}
+.guide-bar.chip .guide-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.guide-bar.chip .guide-count,
+.guide-bar.chip .guide-acts .guide-show,
+.guide-bar.chip .guide-acts .guide-hide {
+  display: none;
+}
+.guide-bar.chip .guide-acts {
+  width: auto;
+}
+
 /* phones: text on its own line, buttons below */
 @media (max-width: 640px) {
   .guide-bar {
