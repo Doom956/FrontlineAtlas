@@ -6471,7 +6471,8 @@ button.adv-tag {
 @media (max-width: 700px) {
   .hud:has(.modechip.area-on) .hud-bottom,
   .hud:has(.modechip.area-on) .lb,
-  .hud:has(.modechip.area-on) .advisor {
+  .hud:has(.modechip.area-on) .advisor,
+  .hud:has(.modechip.area-on) .guide-bar {
     display: none;
   }
 }
