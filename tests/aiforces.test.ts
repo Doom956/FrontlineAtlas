@@ -4,9 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction } from '../src/sim/actions';
 import { markBuildingsChanged } from '../src/sim/buildings';
-import { aiDivisionModes } from '../src/sim/armor2';
-import { AI_HOME_WATERS, aiHomeDefence, aiHomeIntruders, aiNavy } from '../src/sim/naval2';
-import { AI_GUARD_GROUP } from '../src/sim/armor2';
+import { AI_GUARD_GROUP, aiDivisionModes, divisionStrength } from '../src/sim/armor2';
+import { AI_HOME_WATERS, aiHomeDefence, aiHomeIntruders, aiNavy, clearNavyCache } from '../src/sim/naval2';
+import { AI_HOME_FLEET_EXTRA, aiHomeFleetExtra, aiNavigationFirst } from '../src/sim/ai';
+import { NAVY_HUNT_DETECT } from '../src/sim/config';
 import { aiTankDivisions, aiWarsOverseas, spawnTankDivision } from '../src/sim/tanks';
 import { computeCoastAndLand } from '../src/sim/mapgen';
 import { hashState } from '../src/sim/hash';
@@ -18,6 +19,7 @@ import type { Action, Attack, Building, BuildingType, Difficulty, GameState, Uni
 import { claimRect, makeFlatGame } from './helpers';
 
 const at = (s: GameState, x: number, y: number): number => y * s.map.width + x;
+const d2xy = (ax: number, ay: number, bx: number, by: number): number => (ax - bx) ** 2 + (ay - by) ** 2;
 
 function addBuilding(s: GameState, type: BuildingType, owner: number, tile: number): Building {
   const id = newId(s);
@@ -120,6 +122,82 @@ describe('Turtle divisions guard the front they are attacked on', () => {
     }
   });
 
+  it('the guards count over decisions: a second decision sends no more than AI_GUARD_GROUP in all', () => {
+    const { s, divs } = turtleGame('hard');
+    divs.push(spawnTankDivision(s, 1, at(s, 14, 115)), spawnTankDivision(s, 1, at(s, 16, 115)));
+    for (let k = 0; k < 2; k++) asAI(s, () => aiDivisionModes(s, 1, (a) => applyAction(s, 1, a)));
+    expect(divs.filter((u) => u.state === 1).length).toBe(AI_GUARD_GROUP);
+  });
+
+  it('they hold behind the push wherever it hits a long border (not the first stretch of the border list)', () => {
+    const s = makeFlatGame(60, 120, 2, { seed: 5 });
+    claimRect(s, 1, 0, 0, 29, 119);
+    claimRect(s, 2, 30, 0, 59, 119);
+    setup(s, 'normal');
+    s.players[1].personality = 'turtle';
+    const divs = [0, 1, 2].map((k) => spawnTankDivision(s, 1, at(s, 4 + 2 * k, 4)));
+    const r = asAI(s, () => applyAction(s, 2, { type: 'attack', tile: at(s, 29, 110), troops: { infantry: 20000, armor: 0, artillery: 0 } }));
+    expect(r.reason ?? 'ok').toBe('ok');
+    asAI(s, () => aiDivisionModes(s, 1, (a) => applyAction(s, 1, a)));
+    const moved = divs.filter((u) => u.state === 1);
+    expect(moved.length).toBe(3);
+    for (const u of moved) expect((u.target / s.map.width) | 0).toBeGreaterThan(90);
+  });
+
+  it('over a minute of a steady push the guards stay at the front (no trips home to refit) and the rest stay home', () => {
+    const s = makeFlatGame(60, 120, 2, { seed: 5 });
+    claimRect(s, 1, 0, 0, 29, 119);
+    claimRect(s, 2, 30, 0, 59, 119);
+    setup(s, 'normal');
+    s.players[1].personality = 'turtle';
+    s.players[1].techs.push('mechanization');
+    s.players[1].troops.infantry = 80000;
+    s.players[2].troops.infantry = 5e6;
+    addBuilding(s, 'factory', 1, at(s, 8, 112));
+    const divs = [0, 1, 2, 3, 4, 5].map((k) => spawnTankDivision(s, 1, at(s, 4 + 2 * k, 115)));
+    const sent = new Set<number>();
+    let most = 0;
+    const refits: number[] = [];
+    const refitted = new Set<number>();
+    for (let k = 0; k < 600; k++) {
+      if (!s.attacks.some((a) => a.attacker === 2)) {
+        let t = at(s, 0, 4);
+        for (let x = 59; x >= 0; x--) {
+          if (s.map.owner[at(s, x, 4)] === 1) {
+            t = at(s, x, 4);
+            break;
+          }
+        }
+        asAI(s, () => applyAction(s, 2, { type: 'attack', tile: t, troops: { infantry: 60000, armor: 0, artillery: 0 } }));
+      }
+      if (k % 10 === 0) {
+        asAI(s, () =>
+          aiDivisionModes(s, 1, (a) => {
+            if (a.type === 'moveTankDivision') for (const id of a.unitIds) sent.add(id);
+            if (a.type === 'setDivisionMode' && a.mode === 'refit') for (const id of a.unitIds) {
+              refits.push(divisionStrength(divs.find((u) => u.id === id)!));
+              refitted.add(id);
+            }
+            return applyAction(s, 1, a);
+          }),
+        );
+        // Guards at once: divisions up north (y < 40) or driving there, not on their way home to refit.
+        const north = divs.filter((u) => u.hp > 0 && u.mode !== 'refit' && (u.state === 1 ? (u.target / s.map.width) | 0 : u.y) < 40).length;
+        most = Math.max(most, north);
+      }
+      tick(s);
+    }
+    expect(most).toBe(AI_GUARD_GROUP);
+    // Only worn divisions go back to refit (a fresh one sent forward stays at the front).
+    for (const st of refits) expect(st).toBeLessThan(0.6);
+    const alive = divs.filter((u) => u.hp > 0);
+    const guards = alive.filter((u) => sent.has(u.id) && !refitted.has(u.id));
+    expect(guards.length).toBeGreaterThan(0);
+    for (const u of guards) expect(u.y).toBeLessThan(40);
+    // At least half the turtle's divisions never left home.
+    expect(alive.filter((u) => !sent.has(u.id) && u.y > 100).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('no attack on the turtle: its divisions stay where they are', () => {
     const s = makeFlatGame(60, 120, 2, { seed: 5 });
     claimRect(s, 1, 0, 0, 29, 119);
@@ -152,6 +230,7 @@ describe('No new divisions for wars that are all overseas', () => {
   function landed(s: GameState): void {
     const a: Attack = { id: newId(s), attacker: 1, target: 2, troops: { infantry: 5000, armor: 0, artillery: 0 }, focusTile: at(s, 50, 10), progress: 0, startTick: s.tick } as Attack;
     s.attacks.push(a);
+    clearNavyCache(s);
   }
 
   it('aiWarsOverseas: only wars, and only when none of them is over land', () => {
@@ -174,6 +253,22 @@ describe('No new divisions for wars that are all overseas', () => {
       asAI(s, () => aiTankDivisions(s, 1, (a) => (acts.push(a), applyAction(s, 1, a))));
       expect(acts.some((a) => a.type === 'buildTankDivision')).toBe(d === 'easy');
     }
+  });
+
+  it('a land war between two waves of attacks (in the war memory) still counts; a beachhead overseas does not', () => {
+    const s = islands('normal');
+    landed(s);
+    setOwner(s, at(s, 50, 10), 1); // a held beachhead: a border with AI 2, on the other island
+    clearNavyCache(s);
+    expect(aiWarsOverseas(s, 1)).toBe(true);
+    s.warMemory = [1, 3, s.tick + 300]; // at war with AI 3 next door, no attack running right now
+    clearNavyCache(s);
+    expect(aiWarsOverseas(s, 1)).toBe(false);
+    spawnTankDivision(s, 1, at(s, 6, 8));
+    spawnTankDivision(s, 1, at(s, 9, 8));
+    const acts: Action[] = [];
+    asAI(s, () => aiTankDivisions(s, 1, (a) => (acts.push(a), applyAction(s, 1, a))));
+    expect(acts.some((a) => a.type === 'buildTankDivision')).toBe(true);
   });
 
   it('a war over land still gets new divisions', () => {
@@ -229,10 +324,11 @@ describe('AI fleets meet enemy warships off their ports', () => {
       asAI(s, () => aiNavy(s, 2, (a) => applyAction(s, 2, a)));
       const hunters = mine.filter((u) => u.stance === 'hunt');
       expect(hunters.length).toBe(d === 'easy' ? 0 : d === 'normal' ? 1 : 2);
-      // The nearest go first (the ship at x 40, then x 30); out of hunting range, they sail toward it.
+      // The nearest go first (the ship at x 40, then x 30); 'hunt' finds the intruder by itself (no sail orders).
       if (d !== 'easy') {
-        expect(hunters[hunters.length - 1].id).toBe(mine[2].id);
-        for (const u of hunters) expect(u.state).toBe(1);
+        expect(hunters[0].id).toBe(d === 'normal' ? mine[2].id : mine[1].id);
+        expect(hunters.some((u) => u.id === mine[2].id)).toBe(true);
+        for (const u of hunters) expect(u.state).not.toBe(1);
       }
     }
   });
@@ -247,6 +343,67 @@ describe('AI fleets meet enemy warships off their ports', () => {
     expect(aiHomeDefence(s, 2, mine, free, (_u, st) => set.push(st))).toEqual([]);
     expect(set).toEqual([]);
     expect(free.size).toBe(1);
+  });
+
+  it('the defenders keep hunting once they engage (the next decision does not send them back to their jobs)', () => {
+    const s = seaGame('normal');
+    const mine = [ship(s, 2, 150, 40), ship(s, 2, 155, 40)];
+    ship(s, 1, 176, 28);
+    asAI(s, () => aiNavy(s, 2, (a) => applyAction(s, 2, a)));
+    const hunter = mine.find((u) => u.stance === 'hunt')!;
+    expect(hunter).toBeDefined();
+    let k = 0;
+    while (hunter.state !== 2 && k++ < 200) tick(s);
+    expect(hunter.state).toBe(2);
+    const chase = hunter.chase;
+    asAI(s, () => aiNavy(s, 2, (a) => applyAction(s, 2, a)));
+    for (let j = 0; j < 5; j++) tick(s);
+    expect(hunter.stance).toBe('hunt');
+    expect(hunter.state).toBe(2);
+    expect(hunter.chase).toBe(chase);
+  });
+
+  it('strength, not numbers: two plain warships do not take on a battleship; three do', () => {
+    for (const n of [2, 3]) {
+      const s = seaGame('normal');
+      const mine = [ship(s, 2, 150, 40), ship(s, 2, 155, 40), ship(s, 2, 160, 40)].slice(0, n);
+      const bb = ship(s, 1, 176, 28);
+      bb.variant = 'battleship';
+      bb.hp = 6;
+      const free = new Set(mine.map((u) => u.id));
+      const sent = aiHomeDefence(s, 2, mine, free, () => {});
+      expect(sent.length).toBe(n === 2 ? 0 : 3);
+    }
+  });
+
+  it('only ships within NAVY_HUNT_DETECT of the intruder are counted or sent, and never carriers', () => {
+    const s = seaGame('hard');
+    const far = ship(s, 2, 2, 58);
+    expect(d2xy(far.x, far.y, 176, 28)).toBeGreaterThan(NAVY_HUNT_DETECT * NAVY_HUNT_DETECT);
+    const carrier = ship(s, 2, 170, 40);
+    carrier.variant = 'carrier';
+    ship(s, 1, 176, 28);
+    const fleet = [far, carrier];
+    const free = new Set(fleet.map((u) => u.id));
+    expect(aiHomeDefence(s, 2, fleet, free, () => {})).toEqual([]);
+    const near = ship(s, 2, 160, 40);
+    fleet.push(near);
+    free.add(near.id);
+    expect(aiHomeDefence(s, 2, fleet, free, () => {})).toEqual([near.id]);
+  });
+
+  it('enemy warships off our ports: a few more warships kept (Normal 1, Hard up 3, Easy none) and Navigation first', () => {
+    expect(AI_HOME_FLEET_EXTRA).toEqual([0, 1, 3]);
+    for (const d of ['easy', 'normal', 'hard'] as Difficulty[]) {
+      const s = seaGame(d);
+      expect(aiHomeFleetExtra(s, 2)).toBe(0);
+      for (let k = 0; k < 4; k++) ship(s, 1, 170 + 2 * k, 28);
+      expect(aiHomeFleetExtra(s, 2)).toBe(d === 'easy' ? 0 : d === 'normal' ? 1 : 3);
+      // Navigation first only without it, and only from Normal up.
+      expect(aiNavigationFirst(s, 2)).toBe(false); // has it already
+      s.players[2].techs = s.players[2].techs.filter((t) => t !== 'navigation');
+      expect(aiNavigationFirst(s, 2)).toBe(d !== 'easy');
+    }
   });
 
   it('stays deterministic', () => {

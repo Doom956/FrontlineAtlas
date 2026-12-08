@@ -74,6 +74,7 @@ import { landComponents } from './territory';
 import { aiAttackLevel } from './aiattack';
 import { heldBy, holdTile, onBlitzStarted } from './blitz';
 import { aiArmorPause, seasonTankSpeed } from './seasons';
+import { foesOf } from './naval2';
 import { aiDivisionModes, collapsePockets, divisionLimitFor, divisionStep, onSpearheadEnded, vetLossMul, vetSpeedMul } from './armor2';
 import { ARMOR_POCKET_EVERY, ARMOR_SUPPORT_READY } from './config';
 import { Terrain, TROOP_TYPES, isTribe, isWater } from './types';
@@ -1200,21 +1201,27 @@ export function spearheadPreview(state: GameState, playerId: number, unitId: num
 export const AI_OVERSEAS_DIVISIONS = 2;
 
 /**
- * True when every nation `id` fights now (an attack either way) is one it has no land border with, and it fights at
- * least one, without Amphibious Tanks: divisions can't reach any of those wars (they only move over own land). On the
- * World map 1 in 8 division-samples at war sat with no land front at all; the gold and oil go to the fleet and the
- * landings instead (the divisions it has still guard the coast). Pure read.
+ * True when `id` is at war (naval2.foesOf: attacks running or within the recent-war memory, so a land war between two
+ * waves still counts) and none of those wars has a land front on a landmass with one of its Factories, without
+ * Amphibious Tanks: new divisions can't reach any of those wars (they only move over own land, and a held beachhead
+ * overseas is no road). On the World map 1 in 8 division-samples at war sat with no land front at all; the gold and oil
+ * go to the fleet and the landings instead (the divisions it has still guard the coast). Pure read.
  */
 export function aiWarsOverseas(state: GameState, id: number): boolean {
   if (hasAmphibious(state, id)) return false;
-  const seen = new Set<number>();
-  for (const a of state.attacks) {
-    const other = a.attacker === id ? a.target : a.target === id ? a.attacker : 0;
-    if (other <= 0 || seen.has(other)) continue;
-    seen.add(other);
-    if (frontTiles(state, id, other, 1).length) return false;
+  const foes = foesOf(state, id);
+  if (!foes.length) return false;
+  const comps = landComponents(state.map);
+  const homes = new Set<number>();
+  for (const b of buildingsOf(state, id, 'factory')) if (b.owner === id) homes.add(comps[b.tile]);
+  for (const q of foes) {
+    if (!homes.size) {
+      if (frontTiles(state, id, q, 1).length) return false;
+      continue;
+    }
+    for (const c of homes) if (frontTiles(state, id, q, 1, c).length) return false;
   }
-  return seen.size > 0;
+  return true;
 }
 
 /**
@@ -1234,11 +1241,12 @@ export function aiTankDivisions(state: GameState, id: number, act: (a: Action) =
   const c = tankDivisionCost(state, id);
   if (
     tankDivisionCount(state, id) < Math.min(wantMax, tankDivisionLimit(state, id)) &&
-    !(aiAttackLevel(state) >= 1 && mine.length >= AI_OVERSEAS_DIVISIONS && aiWarsOverseas(state, id)) &&
     p.gold > c.gold * TANK_MOBILITY.aiGold &&
     p.iron >= c.iron * TANK_MOBILITY.aiMaterials &&
     p.oil >= c.oil * TANK_MOBILITY.aiMaterials &&
-    p.troops.armor >= TANK_DIVISION_TROOPS.armor * TANK_MOBILITY.aiArmor
+    p.troops.armor >= TANK_DIVISION_TROOPS.armor * TANK_MOBILITY.aiArmor &&
+    // From Normal up: no more divisions for wars they can't drive to (checked last: it walks the border).
+    !(aiAttackLevel(state) >= 1 && mine.length >= AI_OVERSEAS_DIVISIONS && aiWarsOverseas(state, id))
   ) {
     const f = bestFactory(state, id);
     if (f >= 0) act({ type: 'buildTankDivision', tile: f });
