@@ -1,6 +1,8 @@
 // UI state shared by input, HUD and renderer (client only, never read by the sim).
 import type { Action, ActionResult, BuildingType, GameState, NavalVariant } from '../sim/types';
-import { loadSalvo, type SalvoPrefs } from './salvoPrefs';
+import type { AreaMark } from './areaMark';
+import type { AreaPlan } from './areaStrike';
+import { loadArea, loadSalvo, type AreaPrefs, type SalvoPrefs } from './salvoPrefs';
 import type { UnitGroups } from './unitGroups';
 
 export type TargetMode =
@@ -83,6 +85,11 @@ export interface UiState {
   /** salvo size per strike (x1 / x3 / x5 / All = 0): how many bombers / missiles one click sends (salvoPrefs.ts;
    *  bombs and rockets are remembered, atom bombs start at x1) */
   salvo: SalvoPrefs;
+  /** Area mode per strike (salvoPrefs.ts; bombs and rockets are remembered): a salvo bigger than x1 is aimed by marking a
+   *  circle instead of one tile (areaStrike.ts) */
+  areaOn: AreaPrefs;
+  /** the circle being marked and the plan shown for it (areaMark.ts, areaStrike.ts; never read by the sim) */
+  area: { mark: AreaMark; plan: AreaPlan | null };
   /** the player's named unit groups for this game (unitGroups.ts; plain JSON, a saved game can store it) */
   groups: UnitGroups;
 }
@@ -131,6 +138,8 @@ export function defaultUiState(): UiState {
     debugOverlay: false,
     buildCount: 1,
     salvo: loadSalvo(),
+    areaOn: loadArea(),
+    area: { mark: { phase: 'idle' }, plan: null },
     groups: { next: 1, groups: [], removed: null },
   };
 }

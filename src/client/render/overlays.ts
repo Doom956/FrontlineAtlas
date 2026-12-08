@@ -15,6 +15,7 @@ import { drawMarker, type BuildingIconId } from '../icons';
 import type { Snap } from '../placement';
 import { FLOATER_MS, type UiState } from '../uiState';
 import { barrageReach, fmtR, strikeOfMode, strikeTarget, type StrikeTarget } from '../strikes';
+import { areaActive } from '../areaStrike';
 import { bombReach, bomberRadiusOf } from '../airSim';
 import { cruiseTarget, type CruiseTarget } from '../cruise';
 import { shelterLine } from '../counterUi';
@@ -647,7 +648,7 @@ export class Overlays {
   /** The strike check for the hovered tile (cached per tile, mode and 4 ticks). */
   private check(state: GameState, ui: UiState, tile: number): StrikeTarget | null {
     const me = state.players[state.humanId];
-    if (!me || !strikeOfMode(ui.mode)) return null;
+    if (!me || !strikeOfMode(ui.mode) || areaActive(ui)) return null; // Area mode shows the circle, not one hovered tile
     const m = ui.mode;
     const key = `${tile}|${m.kind}|${m.kind === 'missile' ? m.missile + m.silo : m.kind === 'bomb' || m.kind === 'paradrop' ? m.airfield : ''}|${state.tick >> 2}|${ui.attackShare}|${ui.salvo?.bomb}${ui.salvo?.rocket}${ui.salvo?.atomBomb}`;
     if (key !== this.targetKey || !this.target) {
@@ -928,7 +929,7 @@ export class Overlays {
         const ok = !!t?.ok;
         const what = ok && t && t.count > 1 ? `${t.count} bombers` : 'Bombing run';
         const role = !ok ? '' : t?.role === 'support' ? ' · front strike' : t?.role === 'raid' ? ' · raid' : '';
-        this.aimDisc(ctx, cam, as.x, as.y, ok, [{ radius: r }], `${what}${role} · radius ${fmtR(r)} tiles`);
+        if (!areaActive(ui)) this.aimDisc(ctx, cam, as.x, as.y, ok, [{ radius: r }], `${what}${role} · radius ${fmtR(r)} tiles`);
         break;
       }
       case 'missile': {
@@ -951,7 +952,7 @@ export class Overlays {
             this.noteBelow(ctx, cam, hs.x, hs.y - ATOM_RADIUS * z - 30, `Hardened shelters: ${sh.mask.length} tiles (blue) take half damage`, '#bfe0ff');
           }
         } else {
-          this.aimDisc(ctx, cam, hs.x, hs.y, ok, [{ radius: ROCKET_RADIUS }], `Rocket${many} · radius ${ROCKET_RADIUS} tiles`);
+          if (!areaActive(ui)) this.aimDisc(ctx, cam, hs.x, hs.y, ok, [{ radius: ROCKET_RADIUS }], `Rocket${many} · radius ${ROCKET_RADIUS} tiles`);
         }
         break;
       }

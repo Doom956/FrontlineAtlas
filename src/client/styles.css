@@ -6379,3 +6379,89 @@ button.adv-tag {
 .season-line.hidden {
   display: none;
 }
+
+/* Area mode (hud/areaBar.ts, hud/salvoPicker.ts): the toggle beside the salvo sizes and the bar in the aiming chip */
+.modechip {
+  flex-wrap: wrap;
+}
+.salvo-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 8px 0 6px;
+}
+.salvo-area.hidden {
+  display: none;
+}
+.areabar {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 4px 0;
+  border-top: 1px solid var(--rule);
+  text-transform: none;
+  font: 500 12px/1.3 var(--f-ui);
+}
+.areabar.hidden {
+  display: none;
+}
+.ab-msg {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ab-t {
+  font-weight: 600;
+  color: var(--text);
+}
+.ab-note {
+  color: var(--dim);
+}
+.ab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--metal-3);
+  color: var(--text);
+  font: 600 12px/1 var(--f-label);
+}
+.ab-btn:hover:not(:disabled) {
+  background: var(--metal-4);
+}
+.ab-go:not(:disabled) {
+  background: var(--accent, #3b6fd6);
+  color: #fff;
+}
+.ab-go:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (max-width: 700px) {
+  .areabar {
+    flex-wrap: wrap;
+  }
+  .ab-msg {
+    flex-basis: 100%;
+  }
+  .ab-btn {
+    flex: 1;
+    justify-content: center;
+    height: 38px;
+  }
+}
+/* Area mode: the bar carries the instruction and its own Cancel, so the chip's line and Cancel give way (keeps the phone's map visible) */
+.modechip.area-on .mc-t,
+.modechip.area-on .mc-cancel {
+  display: none;
+}
+.modechip.area-on .areabar {
+  border-top: 0;
+  padding-top: 2px;
+}
