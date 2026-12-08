@@ -106,7 +106,7 @@
   color: var(--text);
 }
 
-/* the top strip over an open panel (bar.ts `chip`): one line, text cut short, so it never reaches the panel below */
+/* the top strip over an open panel (bar.ts `chip`): one line, so it never reaches the panel below */
 .guide-bar.chip {
   flex-wrap: nowrap;
   min-height: 36px;
@@ -118,13 +118,19 @@
   text-overflow: ellipsis;
   font-size: 13px;
 }
+/* the step text cut to a few letters reads as nothing, so the chip only says a tip is waiting; the full bar (text,
+   Next, Skip) comes back when the panel closes */
+.guide-bar.chip .guide-text,
 .guide-bar.chip .guide-count,
-.guide-bar.chip .guide-acts .guide-show,
-.guide-bar.chip .guide-acts .guide-hide {
+.guide-bar.chip .guide-acts {
   display: none;
 }
-.guide-bar.chip .guide-acts {
-  width: auto;
+.guide-bar.chip::after {
+  content: 'Tip waiting';
+  font-size: 13px;
+  color: var(--faint);
+  white-space: nowrap;
+  padding-right: 8px;
 }
 
 /* phones: text on its own line, buttons below */
