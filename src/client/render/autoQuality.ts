@@ -105,7 +105,7 @@ export class AutoQuality {
     const o = this.o;
     // slow: the whole window is filled and its frames are slow
     const win = this.span(now - o.windowMs);
-    const filled = win.length >= 12 && win[0].t <= now - o.windowMs * 0.9;
+    const filled = win.length >= 4 && win[0].t <= now - o.windowMs * 0.9;
     if (filled && this.level < AQ_MAX_LEVEL) {
       const med = median(win.map((s) => s.v));
       const long = win.filter((s) => s.v > o.longMs).length / win.length;

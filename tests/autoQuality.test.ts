@@ -109,3 +109,10 @@ describe('auto quality steps', () => {
     expect(liteWanted(true, 'auto', 0)).toBe(true);
   });
 });
+
+describe('auto quality on a very slow machine', () => {
+  it('steps down at 2 frames a second too (few samples in the window)', () => {
+    const q = new AutoQuality();
+    expect(run(q, 500, 5, 0).changes).toEqual([1]);
+  });
+});

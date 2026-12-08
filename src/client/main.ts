@@ -955,7 +955,7 @@ function autoQualityFrame(cur: Session, now: number, rawDt: number, work: number
     aqFrom = now + 4000; // the first seconds of a game (shaders, the map's first draw) are not judged
   }
   const playing = cur.human && !cur.mp?.replaying && cur.state.phase !== 'over' && document.visibilityState === 'visible';
-  if (!playing || now < aqFrom || rawDt > 1000) return;
+  if (!playing || now < aqFrom || rawDt > 5000) return;
   const level = autoQuality.push(renderer.lite ? work : rawDt, now, qualityIsAuto());
   if (level !== null && level > 0 && !aqSaid) {
     aqSaid = true;
@@ -1150,7 +1150,10 @@ window.__borderfall = {
     return mapStyle();
   },
   autoQuality: (level?: number) => {
-    if (level !== undefined) forceAutoLevel(level);
+    if (level !== undefined) {
+      forceAutoLevel(level);
+      if (level === 0) aqSaid = false; // tests: the once-per-game message may come again
+    }
     return autoLevel();
   },
   lookAt: (o) => {
