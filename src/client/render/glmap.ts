@@ -68,8 +68,9 @@ const LITE_CHANGE_MS = 200;
 const LITE_IDLE_MS = 500;
 
 /** The light map wanted for the Settings' graphics quality: Low always, Auto without a graphics card, High never. */
-export function liteWanted(softwareOnly: boolean, quality: Quality = getSettings().quality): boolean {
-  return quality === 'low' || (quality === 'auto' && softwareOnly);
+export function liteWanted(softwareOnly: boolean, quality: Quality = getSettings().quality, autoLevel = 0): boolean {
+  // Auto also goes light by itself when frames stay slow (render/autoQuality.ts, level 3)
+  return quality === 'low' || (quality === 'auto' && (softwareOnly || autoLevel >= 3));
 }
 
 /** Whether a WebGL renderer name is a software one (the light map, above). */
