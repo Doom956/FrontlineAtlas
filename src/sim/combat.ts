@@ -1615,9 +1615,9 @@ export function borders(state: GameState, playerId: number, owner: number): bool
   return findFront(state, playerId, owner, 0, 1).length > 0;
 }
 /** Tiles of `owner` (0 = neutral land) touching playerId: the whole shared border (from the border set). */
-export function frontTiles(state: GameState, playerId: number, owner: number, limit = Infinity): number[] {
+export function frontTiles(state: GameState, playerId: number, owner: number, limit = Infinity, comp = 0): number[] {
   if (playerId === owner) return [];
-  return findFront(state, playerId, owner, 0, limit);
+  return findFront(state, playerId, owner, comp, limit);
 }
 export function attacksOf(state: GameState, playerId: number): Attack[] {
   return state.attacks.filter((a) => a.attacker === playerId);
