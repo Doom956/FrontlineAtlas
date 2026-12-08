@@ -1,0 +1,216 @@
+Frontline Atlas batch report from 1 file(s): 48 of 48 games, decided at 60%.
+
+Per configuration (a/r = armor/artillery % of all armies; mixW = winners with >= 15% armor or
+artillery, # = distinct mixes; ld8W / ld15W = leader at 8 / 15 min won; atom and invade: count/games;
+t1atm = median minute of the first atom bomb; tFiss = median minute the first nation had Nuclear Fission;
+idl/hld = nation samples with troops >= 90% of the cap and no attack of their own, not attacked / attacked;
+maxArmy = median over games of the biggest nation army; p50 / p95 / p99 ms per tick)
+
+config                   n  won%  tWin 25-50 10m a/r 20m a/r 30m a/r  mixW # tch20  ld8W ld15W  atom t1atm tFiss  invade  bomber  rckt  wshp idl/hld maxArmy   p50   p95   p99
+small 8 AIs             24  100%  22.5   29%     4/9    8/18    2/13    67% 4  18.5   17%   50%    5/2  31.2  26.5 2581/24 8850/24   339  1234   10/1%      0   1.8  10.9  37.4
+medium 8 AIs            24  100%  27.8   71%    6/15    8/19    4/14    88% 4  19.3   13%   26%  17/11  30.4  26.0 3010/24 11269/24   920  1626   10/1%      0   2.7  14.6  61.4
+
+map continents          12  100%  22.5   25%    5/12    7/19    4/15    83% 3  19.6   17%   45%    5/3  30.4  27.8 1531/12 4678/12   298   690   10/1%      0   2.1  11.7  29.8
+map archipelago         12  100%  26.0   58%    6/10   10/16    7/11    75% 4  16.2   17%   33%    3/2  35.0  27.8 2234/12 5034/12   314   867   13/1%      0   2.0  10.4  29.9
+map pangaea             12  100%  26.9   58%    6/14    9/20    2/13    75% 3  20.8   17%   33%    7/4  26.7  25.8  808/12 4164/12   310   569    9/1%      0   2.5  14.5  61.4
+map highlands           12  100%  25.8   58%    3/11    6/19    1/17    75% 2  18.5    8%   42%    7/4  30.2  27.3 1018/12 6243/12   337   734    7/1%      0   2.3  13.0  45.1
+
+all                     48  100%  24.5   50%    5/12    8/18    4/14    77% 4  18.6   15%   38%  22/13  30.4  26.1 5591/48 20119/48  1259  2860   10/1%      0   2.2  12.0  61.4
+
+Supply: hubs damaged per game 140.2, cuts per game 32.3 (74% within 15 s of an attack on that nation), mean seconds a nation had a source cut 191, convoys sunk per game 12.9.
+
+Seasons (effects on): attacks on nations started in spring 17%, summer 29%, autumn 33%, winter 21% (17721 attacks).
+
+Trenches: mean level of nation-facing border tiles at 15 min 0.25; Air cover sorties per game 1.3.
+
+Winner troop mixes (types >= 15% of the army, second half of the game): inf+art 32, inf 11, inf+arm+art 3, inf+arm 2
+Win reasons: ? 38, land share 10
+
+Buildings started (total over all games / games with at least one):
+  city 4113/48, farm 1948/48, market 1232/48, mine 1671/48, oilWell 1440/48, barracks 480/48, factory 1083/48, arsenal 1144/48, fort 3003/48, watchtower 1211/48, port 855/48, lab 1032/48, hospital 313/48, airfield 785/48, sam 1173/48, silo 228/48
+Standing at the end (sites / mean level / highest level), summed over games:
+  city 3368/3.2/6, farm 1934/3.9/5, market 1128/3.3/5, mine 1627/2.1/5, oilWell 1409/1.9/5, barracks 454/2.1/3, factory 823/2.2/5, arsenal 1037/1.9/5, fort 2314/1.1/4, watchtower 1198/1.2/3, port 788/1.6/5, lab 989/2.6/5, hospital 311/1.5/2, airfield 228/1.0/2, sam 403/1.1/3, silo 84/1.0/1
+  377.0 buildings per game at the end, 47.1 per nation (incl. dead ones)
+
+Paradrops: 575 (66 shot down, 404 landed on nations) in 48 games.
+Barrages: 21402 (14787 silenced forts / SAMs) in 48 games.
+  per barrage: median 16849 killed (mean 29297), median 1.06% of the target's home army (p90 6.23%)
+Fortified tiles taken by nations: 2959374 (61653.6 per game), 24% by attacks with >= 15% artillery.
+Winners with >= 15% artillery: 35 of 48 (73%).
+Shot down: 2122 of 20119 bombers, 516 of 1281 missiles.
+Naval Mastery: in 14 of 48 games (0.3 nations per game), first at median minute 23.3. Cruise missiles: 150 fired (3.1 per game, in 10 games; from submarines 99 in 8 games), 0 shot down (0%), 135 buildings destroyed (2.8 per game).
+Masteries owned: Naval 15, Armor 3, Air 7 of 384 nations; Air is 28% of masteries, 2% of nations, in 7 of 48 games, first at median minute 26.0. Stealth strikes: 6 flown (0.1 per game, in 4 games), 0 shot down, 1 buildings destroyed (0.0 per game).
+Bomber payloads: 18663 arrivals (388.8 per game), wasted 11% (home with bombs 8%, dropped off hostile land 3%); rockets 26.2 per game.
+Late strikes (minute 20 on), totals over 48 games; gold = price paid (bombers: the ones shot down):
+  Bomber raids (sorties): 7611 (158.6 per game, in 38 games), shot down 899 (12%), 636 buildings, 13482148 troops (0.1 buildings, 1771 troops each); gold 449500, per 1000 gold 1.4 buildings, 29993.7 troops.
+  Bomber front support: 1447 (30.1 per game, in 39 games), shot down 0 (0%), 0 buildings, 5129276 troops (0.0 buildings, 3545 troops each); gold 0, per 1000 gold - buildings, - troops.
+  Rockets: 716 (14.9 per game, in 38 games), shot down 356 (50%), 280 buildings, 4935000 troops (0.4 buildings, 6892 troops each); gold 644400, per 1000 gold 0.4 buildings, 7658.3 troops.
+  Atom bombs: 22 (0.5 per game, in 13 games), shot down 10 (45%), 59 buildings, 647245 troops (2.7 buildings, 29420 troops each); gold 132000, per 1000 gold 0.4 buildings, 4903.4 troops.
+  Cruise missiles: 128 (2.7 per game, in 10 games), shot down 0 (0%), 114 buildings, 1368000 troops (0.9 buildings, 10688 troops each); gold 89600, per 1000 gold 1.3 buildings, 15267.9 troops.
+  Stealth strikes: 6 (0.1 per game, in 4 games), shot down 0 (0%), 1 buildings, 40000 troops (0.2 buildings, 6667 troops each); gold 7200, per 1000 gold 0.1 buildings, 5555.6 troops.
+Winners used 3.7 paradrops (nation mean 1.5) and 87.9 barrages (nation mean 55.7) per game.
+
+Eliminations per 5-minute bin (0-5 / 5-10 / ... / 50-55 min):
+  nations (384 total): 0 / 26 / 91 / 60 / 27 / 15 / 1 / 2 / 0 / 0 / 0
+  tribes  (7200 total): 5501 / 1699 / 0 / 0 / 0 / 0 / 0 / 0 / 0 / 0 / 0
+
+Allies: 57.8 joined wars, 27.0 aid shipments, 0.0 refusals per game; a runaway leader (coalition) for 6.1 min per game.
+
+Treaties: per game 0.5 peace deals, 3.3 pacts signed, 0.1 pacts broken; 23.0 offers (16.9 peace), 19.2 refused; 96% of peace deals had the stronger side receiving the terms; 25% involve the eventual winner, 20% the land leader.
+
+Naval: 5591 invasions, 975 landings on neutral coasts, 2860 warships.
+Atom bombs: 22 in 13 games, first at minute 29.0, 33.3, 31.4, 24.4, 31.2, 30.4, 29.9, 37.1, 23.2, 27.6, 30.4, 40.0, 29.2.
+Tick time: median p50 2.2 ms, median p95 12.0 ms, median p99 25.7 ms, worst p99 61.4 ms, worst tick 361.5 ms.
+
+Doctrines (held longest; 384 nations in 48 games, 48 with a winner or land leader):
+  doctrine    picks  pick%   wins  win%   win%/pick%   land at end  alive at end
+  blitz          40    10%      3    6%     0.6          6.3%        28%
+  fortress       67    17%      4    8%     0.5          6.8%        40%
+  siege         131    34%     16   33%     1.0         11.6%        30%
+  merchant       94    24%     17   35%     1.4         18.4%        51%
+  naval          28     7%      5   10%     1.4         16.0%        71%
+  air            16     4%      3    6%     1.5         20.0%        69%
+  expansion       8     2%      0    0%     0.0          8.4%        75%
+  64 nations switched (64 switches, 0.2 per nation)
+  balanced  won 13 of 63 nations; held: siege 30, air 12, fortress 9, blitz 7, merchant 2, expansion 2, naval 1
+  warlord   won 3 of 82 nations; held: siege 38, blitz 31, fortress 9, expansion 3, naval 1
+  turtle    won 14 of 80 nations; held: siege 36, fortress 30, merchant 8, air 4, expansion 2
+  merchant  won 10 of 83 nations; held: merchant 64, siege 8, naval 6, fortress 4, expansion 1
+  admiral   won 8 of 76 nations; held: naval 20, merchant 20, siege 19, fortress 15, blitz 2
+
+Tech branches (nations that chose in the group; win = winner or land leader at the cap):
+  group          member              picks  pick%   wins  win%  win%/pick%  land at end  alive
+  finance        stockExchange          50    39%     17   43%     1.1       34.0%    90%
+  finance        freeTrade              77    61%     23   58%     0.9       26.0%    68%
+  landDoctrine   blitzTactics           36    49%     13   43%     0.9       32.8%    92%
+  landDoctrine   trenchWarfare          38    51%     17   57%     1.1       39.7%    82%
+  navalDoctrine  submarines             96    61%     19   66%     1.1       19.3%    59%
+  navalDoctrine  destroyers             61    39%     10   34%     0.9       15.5%    49%
+  statecraft     diplomaticCorps        43    61%     16   55%     0.9       32.7%    81%
+  statecraft     conscription           28    39%     13   45%     1.1       41.6%    93%
+  capstone       massMobilization       10    38%      6   43%     1.1       44.6%    90%
+  capstone       automation             16    62%      8   57%     0.9       49.2%   100%
+  armorPath      lightTanks             35    38%      5   23%     0.6       10.9%    34%  <-- low
+  armorPath      heavyTanks             57    62%     17   77%     1.2       22.3%    53%
+  airDoctrine    groundAttack           46    53%     14   44%     0.8       29.7%    76%
+  airDoctrine    heavyBombers           40    47%     18   56%     1.2       35.8%    70%
+  defenseDoctrine flakGuns               54    36%     14   38%     1.0       25.4%    65%
+  defenseDoctrine tankTraps              95    64%     23   62%     1.0       22.7%    59%
+AI gold uses per game: 300.3 mercenary hires (9877.6k troops), 0.1 ally fundings (0.6k gold), 0.1 war bonds, 0.0 bulk city orders, 0.3 area upgrades; games with mercenaries 48/48, with funding 7/48.
+Spearheads: 7647 (159.3 per game), median 16 tiles taken; by ending:
+  ran out of strength                 5325  mean 33.4 tiles, 6.0k lost
+  reached the coast                   1082  mean 9.3 tiles, 2.2k lost
+  ran                                  677  mean 12.2 tiles, 2.1k lost
+  reached its full depth               549  mean 29.7 tiles, 3.0k lost
+  stalled in the mountains               6  mean 4.8 tiles, 2.4k lost
+  that nation is gone                    4  mean 0.0 tiles, 0.0k lost
+  stopped by a fort                      2  mean 3.5 tiles, 1.5k lost
+  you cannot attack an ally              1  mean 0.0 tiles, 0.0k lost
+  the way is barred                      1  mean 12.0 tiles, 2.4k lost
+
+Research tab (23 techs), mean owned per alive nation: 10 min 6.6 (29%), 20 min 12.1 (53%), 30 min 15.0 (65%); Arsenal items at 20 min 6.5.
+  first path     arrival: first in game median 4.3 min (min 2.3, in 48/48 games); per nation median 6.2 min, 322 nations of 384 (84%), 25th pct 5.2
+  first special  arrival: first in game median 12.5 min (min 9.7, in 46/48 games); per nation median 15.7 min, 118 nations of 384 (31%), 25th pct 12.7
+  first mastery  arrival: first in game median 23.2 min (min 14.8, in 21/48 games); per nation median 24.0 min, 25 nations of 384 (7%), 25th pct 21.8
+
+Bombers shot down: 2122 of 20119 sorties (11%): SAM sites 524 (3%), fighters 1597 (8%), carrier fighters 1 (0%).
+  sorties by variant: heavy bombers 6261, ground-attack 3792, standard 10066.
+Warship use: 12.7 ships afloat on average, in action 2.3 (ship-minutes in action per game minute; 59.2 per game, 18% of ship time), under way 62%.
+Tank divisions: 2016 formed (42.0 per game): overrun 1044 (52%), spent after a spearhead 213 (11%), alive at the end 628 (31%), lost otherwise 131 (6%).
+Units per game (appeared; bomber = sorties, transportPlane = paradrops): type  median / max (seed of the max)
+  antiRadarMissile 0.0 / 33 (small pangaea 19);  atomBomb 0.0 / 4 (small pangaea 19);  bomber 379.5 / 1231 (medium highlands 12)
+  bomber:groundAttack 41.0 / 421 (small highlands 20);  bomber:heavyBomber 31.0 / 621 (small highlands 24);  cruiseMissile 0.0 / 40 (medium continents 5)
+  reconPlane 6.0 / 20 (medium highlands 4);  rocket 18.5 / 99 (medium archipelago 18);  stealthBomber 0.0 / 3 (small archipelago 22)
+  tankDivision 41.5 / 73 (medium pangaea 15);  tankDivision:heavyTank 2.0 / 27 (medium continents 17);  tankDivision:lightTank 0.0 / 19 (medium pangaea 11)
+  tradeShip 132.5 / 652 (medium archipelago 18);  transport 115.0 / 315 (medium archipelago 18);  transportPlane 11.0 / 28 (medium archipelago 18)
+  warship 60.0 / 107 (medium archipelago 18);  warship:battleship 0.0 / 5 (medium pangaea 19);  warship:carrier 1.0 / 8 (medium archipelago 22)
+  warship:destroyer 5.0 / 38 (medium archipelago 10);  warship:submarine 7.0 / 34 (medium continents 13)
+  peak aircraft of one nation (stored + flying): median 18.0, max 22
+Atom bombs: first use in 13/48 games at median minute 30.4, those games ended at 31.6; median 4.0 min before the end, >= 5 min before the end in 38%; first user won 4/13.
+  per game (first use / end): 29/31, 33/43, 31/37, 24/28, 31/38, 30/32, 30/31, 37/47, 23/28, 28/29, 30/37, 40/44, 29/31
+Mercenaries: winners spent 15.9% of their gold on them (nation mean 14.6%); 48/48 winners hired; winners paid 31% of all mercenary gold (their share of nations 13%).
+
+AI attack probe (48 games; AI nations only):
+  Warships: 59.6 built, 40.4 sunk per game (68%; by warships 39.8, mines 0.6; 6.9 more gone with their owner); sunk without any effect 27%, sunk after being crippled 49%.
+    ship time: at war 36%; of that on an own attack's front 16%; on station 36% (on the front 10%); escorting 2%; locally outnumbered 1%.
+    while their nation attacks a nation (34% of ship time): on that attack's front 17%, on station 42%.
+    main attack (the nation attacked last), fleet afloat: naval support on that front 12% of 19969 samples.
+  Invasions: 116.5 per game; sunk 17% (18880.7k troops per game), repelled 0%; escorted 10% of transport time at sea.
+  Tank divisions: 42.0 formed per game; overrun 52% (at <10% / 10-40% / >=40% strength: 315 / 534 / 195; while defending 92%), spent 11%; within 60 s after a spearhead 64%; 2.7 gone with their owner.
+    division time at war: spearheading 16%, holding at an own attack front 8%, holding elsewhere 63%, driving 12%; worn (<40%) 17%; holding time on support 68% (near its front tile 17%).
+    at war (an attack either way in the last 30 s): attacking 17%, to a launch tile 1%, driving 10%, retreating to refit 1%, holding at the front 14%, holding away worn 7%, holding away ready 50%; at the front in all 32%.
+    spearheads 162.6 per game (3.9 per division), with company 67%; 27.8 tiles each, under 5 tiles 17%; land taken per division 426.0 tiles (pockets 320.6); encirclements 132.6 per game (288.3 pockets, 13466.9 tiles); fell back 439.0 per game.
+    holding away ready, why: hold mode 31%, waiting on a route 24%, paused after falling back 23%, refitting at a Factory 11%, refit mode 7%, front tile far 2%, front tile near, quiet 1%, no land front 1%.
+    overrun where (the tick before): after a spearhead, cut off 389; after a spearhead, on thin ground 205; cut off 200; on thin ground 106; cut off, fell back lately 35; after a spearhead, cut off, fell back lately 29; on thin ground, fell back lately 22; after a spearhead, on solid ground 19; after a spearhead, driving 16; on solid ground 9; after a spearhead, on thin ground, fell back lately 8; driving 3; on solid ground, fell back lately 2; after a spearhead, on solid ground, fell back lately 1.
+    blitzes 0.0 per game, 37.0 tiles each.
+    ended: ran out of strength 70%, reached the coast 14%, ran into another nation 9%, reached its full depth 7%, stalled 0%, that nation is gone 0%, stopped by a fort 0%, you cannot attack an ally 0%, the way is barred 0%; enemy spearheads into their land 159.1 per game, 27.8 tiles each.
+  ("front" = the border with a nation the unit's owner attacked within the last 30 s; AI attacks come in waves of about a second)
+  Bombers by mission: sorties per game / arrived / on an own attack front (support, cover, manual) / into SAM cover (arrived)
+    manual      73.5  arrived  85%  on front  20%  into SAM   1% (41% arrived)
+    support    302.8  arrived  95%  on front  80%  into SAM   3% (65% arrived)
+    strategic   34.8  arrived  93%  on front    -  into SAM   6% (75% arrived)
+    cover        8.0  arrived  96%  on front  81%  into SAM   3% (100% arrived)
+  Strategic / manual aims: city 36%, fort 32%, factory 12%, arsenal 9%, market 3%, airfield 3%, barracks 2%, port 1%, lab 1%, mine 1%, oilWell 1%, sam 0%, silo 0%
+  Main attack (the nation attacked last), nation with bombers: an air support zone on that front 26% of 12393 samples.
+  Warships by type, per game: built, sunk by destroyers / other ships / other; kills of trade ships, transports (landings at war), warships, soft warships (damaged or alone), submarines
+    standard   built  39.7  sunk 1.9 / 26.8 / 1.0  kills: trade 25.5, transports 11.5 (5.1), warships 2.0, soft 17.0, subs 0.3  per loss 1.9  (sunk by standard 15.6, submarine 10.7, destroyer 1.9, battleship 0.3, carrier 0.2)
+      time at war 35%; of it: on an own attack front 19%, station 50%, chasing 5%, escorting 1%, mending 3%, enemy can fire at it 2%, enemy destroyer in sonar 0%, in a minefield 0%, blockading 4%
+    destroyer  built   7.7  sunk 0.5 / 4.5 / 0.3  kills: trade 3.2, transports 1.4 (0.8), warships 0.1, soft 2.5, subs 1.3  per loss 1.6  (sunk by standard 2.8, submarine 1.5, destroyer 0.5, battleship 0.1, carrier 0.0)
+      time at war 38%; of it: on an own attack front 16%, station 52%, chasing 4%, escorting 9%, mending 4%, enemy can fire at it 3%, enemy destroyer in sonar 0%, in a minefield 2%, blockading 7%, enemy sub in sonar 0%, by own shipping 13%
+    battleship built   0.6  sunk 0.0 / 0.3 / 0.0  kills: trade 0.5, transports 0.1 (0.1), warships 0.0, soft 0.4, subs 0.0  per loss 3.8  (sunk by submarine 0.1, standard 0.1, destroyer 0.0)
+      time at war 36%; of it: on an own attack front 27%, station 66%, chasing 1%, escorting 3%, mending 3%, enemy can fire at it 2%, enemy destroyer in sonar 0%, in a minefield 0%, blockading 0%
+    submarine  built  10.2  sunk 1.3 / 1.9 / 1.0  kills: trade 36.8, transports 6.5 (3.5), warships 1.6, soft 10.9, subs 1.6  per loss 13.8  (sunk by submarine 1.6, destroyer 1.3, standard 0.3)
+      time at war 38%; of it: on an own attack front 3%, station 17%, chasing 28%, escorting 0%, mending 2%, enemy can fire at it 1%, enemy destroyer in sonar 0%, in a minefield 0%, blockading 9%, seen by the enemy 32%
+    carrier    built   1.4  sunk 0.2 / 0.6 / 0.0  kills: trade 0.5, transports 0.0 (0.0), warships 0.0, soft 0.2, subs 0.0  per loss 0.8  (sunk by standard 0.4, destroyer 0.2, submarine 0.2, battleship 0.1)
+      time at war 43%; of it: on an own attack front 22%, station 57%, chasing 6%, escorting 2%, mending 4%, enemy can fire at it 5%, enemy destroyer in sonar 1%, in a minefield 0%, blockading 2%, front in air reach 29%
+  Landings with naval support 14% of 97.7 per game; bomber sorties from carriers 7.2 per game.
+  Fighters: 51.3 bought per game; planes shot down per game by airfield and patrol fighters 34.2, carriers 0.0, SAM sites 23.1; recon planes among the fighter kills 0.1.
+  Recon: 7.0 flights per game, reached the target 99%, shot down 1%.
+  Airfields (10 s samples): 1.84 fighters each, 75% with 2+; arrivals not guarded: victim had no fighters there 66% (no airfield at all 25%, airfields with no fighter 2%), too few 2%, matched by the bomber's side 3%.
+  Bomber arrivals 388.8 per game, over a tile the victim's fighters guard 9%; per arrival: troops killed 4.4k unguarded / 2.9k guarded, buildings hit 0.08 / 0.07.
+  Enemy bombers at our land: 418.9 per game; while we had a superiority patrol 37%, aimed inside a patrol circle 10% (26% of those with a patrol); patrol engagements 46.4 per game.
+DEFENSE PROBE (48 games, 384 AI nations; per game unless noted)
+pillar picks (share of AI nations holding an item of the pillar): navy 40%, armor 24%, air 22%, defense 38%
+defense committed at the end 28% of nations; turtles 21%, of the defense holders 50% are turtles
+defense techs held (share of nations): flak 14%, traps 24%, batteries 11%, radar 8%, antiRadar 5%, siege 7%, mastery 3%
+flak: bomber sorties 419.15, strikes 167.85, worn by flak 7%, mean bomb effect lost 3.0% (of all strikes), turned back 2.63 (1% of sorties), stealth turned back 0.04
+traps: spearheads 154.77, slowed by traps 5.46 (4%), trap hits 38.02, troops lost to traps 2240.73
+traps: spearheads into a Traps holder 32.04, slowed there 5.46 (17%); Siege Tanks spearheads into a Traps holder 5.42
+batteries: shots 42.79, ships sunk 1.65, transports sunk 0.00 of 116.48 sea invasions (0%), batteries shelled silent 8.50, troops lost on invading transports 1% of those launched
+batteries: landings that sailed into shore fire 1.73 (1% of sea invasions), troops they lost 29% of theirs
+stealth: Air Mastery holder minutes at war 0.19, sorties per 2 such minutes 1.33; kept home by: in the air 0%, recharging 11%, cost 0%, pacing or no target 89%
+anti-radar: holder minutes at war 0.92, missiles per 2 such minutes 3.91
+stealth: sorties 0.13, strikes landed 0.06, radar spots 0.00, shot down 0.00 (0.00 by SAM/radar); lost per sortie 0%, strikes per sortie 50%
+anti-radar: fired 1.79 (missiles built 1.79), shot down 0.94 (52%), SAMs knocked out 0.81, destroyed 0.00
+counteroffensive: ready 0.19, launches 0.19, tiles captured in the next 90 s 30344 per launch (a nation's average 90 s: 8554)
+siege tanks: forts knocked out 1.48, of them held by a Defense nation 0.63
+
+Forces small (AI nations, 192 over 24 games; 191 coastal):
+  Tank divisions per game: built 33.0, spearheads 123.0, lost 18.5; nations with Mechanization 140, of them with a division 138, with a factory 140, with an oil well 140
+  Divisions at war (10 s samples): 27435, active (driving / spearheading) 24%, holding far (> 40 tiles from a foe) 49%, in hold mode 23%, no land border with a foe 7%
+  Ports: coastal nations with a port 147 of 191 (median first port minute 1.7), mean most ports 3.4; with Navigation 142
+  Warships per game: built 51.4, engaged 43.9 (85%), sunk 33.6; coastal nations with a warship 132 of 191
+  Ship samples at war 31007, busy (station / chase / escort) 56%; enemy fleet near our ports 2110 samples, answered 14%
+  Landings per game: tried 107.5 at nations + 19.9 neutral, arrived 94.4, held after 60 s 70.8 (66% of tried), sunk 13.0; invasion transports escorted 9% of 3513 samples at sea
+  Holding far, why: other support waiting 36%, other support 17%, turtle hold 11%, other hold noLandFoe 6%, other hold 5%, other refit 5%, other hold noLandFoe waiting 3%, turtle hold waiting 3%, other support waiting detour 3%, turtle hold noLandFoe 2%
+  per personality (per nation): n  divBuilt divSent shipsBuilt engaged ports(coastal) landTried landWon
+    admiral    40      3.2    10.0        9.6     8.9           3.6      21.6    13.6
+    balanced   34      5.5    31.9        7.0     5.6           3.7       9.9     7.1
+    merchant   41      4.4    13.3        9.3     8.4           5.4      14.3     9.2
+    turtle     40      2.6     1.1        4.6     3.2           3.3      11.4     7.7
+    warlord    37      5.2    23.8        1.2     1.0           0.9       9.1     6.2
+
+Forces medium (AI nations, 192 over 24 games; 192 coastal):
+  Tank divisions per game: built 51.0, spearheads 202.3, lost 34.0; nations with Mechanization 147, of them with a division 143, with a factory 147, with an oil well 147
+  Divisions at war (10 s samples): 51589, active (driving / spearheading) 31%, holding far (> 40 tiles from a foe) 47%, in hold mode 17%, no land border with a foe 7%
+  Ports: coastal nations with a port 166 of 192 (median first port minute 4.5), mean most ports 4.4; with Navigation 155
+  Warships per game: built 67.8, engaged 57.7 (85%), sunk 47.1; coastal nations with a warship 155 of 192
+  Ship samples at war 50957, busy (station / chase / escort) 53%; enemy fleet near our ports 2582 samples, answered 10%
+  Landings per game: tried 125.4 at nations + 20.7 neutral, arrived 101.1, held after 60 s 71.4 (57% of tried), sunk 23.4; invasion transports escorted 11% of 5538 samples at sea
+  Holding far, why: other support waiting 43%, other support 16%, turtle hold 7%, other refit 5%, other hold noLandFoe 5%, other hold 5%, other hold noLandFoe waiting 4%, turtle hold waiting 3%, other support noLandFoe waiting 2%, other hold waiting 2%
+  per personality (per nation): n  divBuilt divSent shipsBuilt engaged ports(coastal) landTried landWon
+    admiral    36      4.9    21.0       13.8    12.6           5.2      26.4    14.3
+    balanced   29      8.4    33.7       10.7     8.9           5.1      14.7     8.0
+    merchant   42      7.1    30.1       10.7     9.2           6.3      18.6    11.1
+    turtle     40      2.2     0.9        5.4     4.0           3.7      11.9     6.9
+    warlord    45      9.2    40.4        3.5     2.9           2.1       8.4     5.0
