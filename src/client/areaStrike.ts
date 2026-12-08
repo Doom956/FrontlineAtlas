@@ -177,7 +177,7 @@ export function areaMaxFor(state: GameState, pid: number, kind: SalvoKind): numb
 }
 
 /** What Confirm would send for this circle: the targets, their cost and the line for the bar. */
-export function buildAreaPlan(state: GameState, me: Player, ui: UiState, mark: AreaMark): AreaPlan {
+export function buildAreaPlan(state: GameState, me: Player, ui: UiState, mark: AreaMark, maxStrikes: number = AREA_MAX_STRIKES): AreaPlan {
   const m = ui.mode;
   const kind = areaKindOf(m);
   if (!kind || !areaShown(mark) || mark.r <= 0) return EMPTY(kind ?? 'bomb', 0, 0, 'Mark a circle on the map');
@@ -187,9 +187,12 @@ export function buildAreaPlan(state: GameState, me: Player, ui: UiState, mark: A
   const centre = areaCentre(mark, w);
   const size = salvoOf(ui, kind);
   // how many are ready (All) and the most this salvo may send
-  const ready = previewStrike(state, me.id, kind, centre, 0, fixed).pv.launchers;
-  const want = Math.min(AREA_MAX_STRIKES, size === 0 ? ready : size);
   const cands = areaCandidates(state, me.id, centre, mark.r);
+  const launchersAt = (tile: number): number => Math.max(0, previewStrike(state, me.id, kind, tile, 0, fixed).pv.launchers);
+  // bombers depend on reach, so "All" is the most any likely target has in reach (not just the centre); missiles have no range
+  let ready = launchersAt(centre);
+  if (kind === 'bomb') for (const c of cands.slice(0, 40)) ready = Math.max(ready, launchersAt(c.tile));
+  const want = Math.min(maxStrikes, size === 0 ? ready : size);
   const atom = kind === 'atomBomb';
   const checked = new Map<number, ReturnType<typeof strikeTarget>>();
   const check = (tile: number) => {
@@ -221,9 +224,19 @@ export function buildAreaPlan(state: GameState, me: Player, ui: UiState, mark: A
     return EMPTY(kind, want, blast, want === 0 ? 'None ready to fire' : why);
   }
   // the launchers at hand limit the salvo (bombers in reach, silos loaded, missiles paid for)
-  const cap = Math.max(0, previewStrike(state, me.id, kind, first[0], 0, fixed).pv.launchers);
-  const targets = first.slice(0, Math.min(first.length, cap > 0 ? cap : first.length));
+  let targets: number[];
+  if (kind === 'bomb') {
+    // each target has its own bombers in reach: take the most constrained first, so no strike is promised that the sim refuses
+    const lf = first.map((tile) => ({ tile, l: launchersAt(tile) }));
+    const keep = new Set<number>();
+    for (const x of [...lf].sort((a, b) => a.l - b.l)) if (x.l > keep.size) keep.add(x.tile);
+    targets = first.filter((t) => keep.has(t));
+  } else {
+    const cap = launchersAt(first[0]);
+    targets = first.slice(0, Math.min(first.length, cap > 0 ? cap : first.length));
+  }
   const count = targets.length;
+  if (!count) return EMPTY(kind, want, blast, 'None ready to fire');
   const c = kind === 'bomb' ? { gold: 0, iron: 0, oil: 0 } : unitCost(state, me.id, kind);
   let covered = 0;
   for (const t of targets) if (check(t).covered) covered++;

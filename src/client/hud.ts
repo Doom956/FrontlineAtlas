@@ -387,7 +387,7 @@ export class Hud {
       } else this.ui.paused = false;
     });
     this.salvo = new SalvoPicker(this.ctx);
-    this.areaBar = new AreaBar(this.ctx);
+    this.areaBar = new AreaBar(this.ctx, !!hudOpts.online);
     this.stealthAims = new StealthAims(this.ctx);
     this.modeChip.append(this.modeText, this.salvo.el, this.stealthAims.el, cancel, this.areaBar.el);
     const top = el('div', 'hud-top');

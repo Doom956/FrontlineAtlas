@@ -6465,3 +6465,17 @@ button.adv-tag {
   border-top: 0;
   padding-top: 2px;
 }
+
+/* Area mode on a phone: the chip, the bar and the map are all that is needed, so the bottom panel, the standings and the
+   advisor pill step aside and toasts let taps through (the map stays visible and tappable) */
+@media (max-width: 700px) {
+  .hud:has(.modechip.area-on) .hud-bottom,
+  .hud:has(.modechip.area-on) .lb,
+  .hud:has(.modechip.area-on) .advisor {
+    display: none;
+  }
+}
+.hud:has(.modechip.area-on) .toasts,
+.hud:has(.modechip.area-on) .toasts * {
+  pointer-events: none;
+}

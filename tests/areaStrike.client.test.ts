@@ -209,6 +209,13 @@ describe('area plan and actions', () => {
     expect(plan.note).toBe('Only 2 ready: sending 2');
   });
 
+  it('maxStrikes caps the salvo (online sends at most 30)', () => {
+    const { s, ui } = rocketGame(5);
+    ui.salvo = { ...ui.salvo, rocket: 0 };
+    const plan = buildAreaPlan(s, s.players[1], ui, mark(55, 20, 20), 2);
+    expect(plan.count).toBeLessThanOrEqual(2);
+  });
+
   it('atom bombs keep out of your own land', () => {
     const { s, ui } = rocketGame(1);
     s.players[1].techs.push('nuclearFission' as never);
