@@ -75,6 +75,8 @@ import { AttackProbe, addAttackStats, attackReport, newAttackStats } from './att
 import type { AttackStats } from './attackprobe';
 import { DefenseProbe, addDefStats, defReport, newDefStats } from './defprobe';
 import type { DefStats } from './defprobe';
+import { ForcesProbe, forcesReport } from './forcesprobe';
+import type { ForceRow } from './forcesprobe';
 import type { FocusPillar } from '../src/sim/aifocus';
 import { aiCommittedPillar } from '../src/sim/variantsAI';
 import { borderTiles, coastCount } from '../src/sim/territory';
@@ -418,6 +420,8 @@ interface GameResult {
   econ?: EconNation[];
   /** attack probe (scripts/attackprobe.ts): AI use of warships, tank divisions and bombers */
   atk?: AttackStats;
+  /** per AI nation: tank divisions, warships, ports, landings (scripts/forcesprobe.ts) */
+  forces?: ForceRow[];
   /** Defense probe counts (defprobe.ts) */
   def?: DefStats;
 }
@@ -608,6 +612,8 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
     tick(state);
     state.events.length = 0;
   }
+  const forcesProbe = new ForcesProbe(state);
+  forcesProbe.start();
   const r: GameResult = {
     job,
     winner: 0,
@@ -887,6 +893,7 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
       barragesBy.set(b.owner, (barragesBy.get(b.owner) ?? 0) + 1);
     }
     atkProbe.afterTick(state.events);
+    forcesProbe.afterTick();
     defProbe.afterTick(state);
     state.events.length = 0;
     state.effects.length = 0;
@@ -938,6 +945,7 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
     if ((state.tick - state.playStartTick) % sampleEvery !== 0) continue;
     shipUseSample(state, r.shipUse!, slot);
     atkProbe.sample();
+    forcesProbe.sample();
     {
       const owner = state.map.owner;
       for (const i of fortTiles) {
@@ -1148,6 +1156,7 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
   }
   r.spend = { ...aiSpendStats(state) };
   r.atk = atkProbe.stats;
+  r.forces = forcesProbe.rows();
   defProbe.finish(state);
   r.def = defProbe.stats;
   for (const e of econ) e.end = econSnap(state, e.id, econProbe.spent.get(e.id)!);
@@ -1547,6 +1556,13 @@ function report(all: GameResult[], o: Options): void {
     const dsum = newDefStats();
     for (const r of withDef) addDefStats(dsum, r.def!);
     if (withDef.length) for (const line of defReport(dsum, withDef.length)) console.log(line);
+  }
+  for (const size of o.sizes) {
+    const sr = rs.filter((r) => r.job.size === size && r.forces);
+    if (!sr.length) continue;
+    const lines = forcesReport(sr.flatMap((r) => r.forces!), sr.length);
+    lines[0] = lines[0].replace('Forces (', `Forces ${size} (`);
+    for (const line of lines) console.log(line);
   }
   if (o.specialist) specialistReport(all, o);
 }
