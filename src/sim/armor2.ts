@@ -406,8 +406,7 @@ const budgets = new WeakMap<GameState, { tick: number; scans: number; floods: nu
 function spend(state: GameState, kind: 'scans' | 'floods'): boolean {
   let b = budgets.get(state);
   if (!b || b.tick !== state.tick) budgets.set(state, (b = { tick: state.tick, scans: 0, floods: 0 }));
-  if (kind === 'floods' && state.tick % ARMOR_FLOOD_EVERY_TICKS !== 0) return false;
-  if (b[kind] >= (kind === 'scans' ? ARMOR_SCANS_PER_TICK : 1)) return false;
+  if (b[kind] >= (kind === 'scans' ? ARMOR_SCANS_PER_TICK : ARMOR_FLOODS_PER_TICK)) return false;
   b[kind]++;
   return true;
 }
@@ -627,8 +626,13 @@ function aiMayBlitz(state: GameState, u: Unit, tile: number): boolean {
 
 /** Smarter armour work budgets per tick (spend): strike scans, ... */
 const ARMOR_SCANS_PER_TICK = 1;
-/** ... and one land flood of an AI drive every this many ticks */
-const ARMOR_FLOOD_EVERY_TICKS = 5;
+/**
+ * ... and land floods of AI drives. No longer only on every fifth tick: a division thinks on a fixed phase of the tick
+ * (every ARMOR_SUPPORT_SCAN_SECONDS, staggered by id), so that gate let only divisions whose id is a multiple of 5 ever
+ * flood. On big maps the others whose quick route search gave up waited on a route all war, far from the front
+ * (41% of AI division time at war on the World map). A failed drive waits ARMOR_RETRY_SECONDS (x jumpRetry) anyway.
+ */
+const ARMOR_FLOODS_PER_TICK = 1;
 /** Cut lines are looked for within this many tiles of the front at Normal / Hard up. */
 const ARMOR_CUT_SCAN_NORMAL = 16;
 const ARMOR_CUT_SCAN_HARD = 20;
@@ -1303,6 +1307,59 @@ function liveFoe(state: GameState, id: number, mine: readonly Unit[], skip = 0):
   return 0;
 }
 
+/** Turtle divisions sent to guard the front of the attack on them at once (turtleGuard). */
+export const AI_GUARD_GROUP = 3;
+/** A guard drive that found no route is not tried again for this many seconds. */
+const AI_GUARD_RETRY = 30;
+
+/**
+ * Turtles from Normal up (aiDivisionModes): they keep their divisions holding, but while a nation attacks them the
+ * ready ones holding far from that attack (over ARMOR_SUPPORT_RADIUS + 12 tiles) drive to hold just behind its front
+ * (ARMOR_PRESSED_DEPTH tiles in), up to AI_GUARD_GROUP at a time: there the push presses them and they strike back
+ * at it or cut its spearheads (above). Before, a turtle's divisions sat at their Factories far from every war (over half
+ * of the far-from-the-front division time of AIs at war on the World map). Deterministic (attack and unit ids).
+ */
+function turtleGuard(state: GameState, id: number, mine: readonly Unit[], act: (a: Action) => ActionResult): void {
+  let foe = 0;
+  let focus = -1;
+  let best = 0;
+  let bestId = Infinity;
+  for (const a of state.attacks) {
+    if (a.target !== id || a.attacker <= 0 || isTribe(state.players[a.attacker]) || !isFoe(state, id, a.attacker)) continue;
+    const tr = total(a.troops);
+    if (tr > best || (tr === best && a.id < bestId)) {
+      best = tr;
+      bestId = a.id;
+      foe = a.attacker;
+      focus = a.focusTile;
+    }
+  }
+  if (!foe || focus < 0) return;
+  const w = state.map.width;
+  const fx = focus % w;
+  const fy = (focus / w) | 0;
+  // Their border tile nearest the attack's focus.
+  let front = -1;
+  let fd = Infinity;
+  for (const t of frontTiles(state, id, foe, 64)) {
+    const d = d2(t % w, (t / w) | 0, fx, fy);
+    if (d < fd || (d === fd && t < front)) {
+      fd = d;
+      front = t;
+    }
+  }
+  if (front < 0) return;
+  const r = ARMOR_SUPPORT_RADIUS + 12;
+  const go = mine.filter(
+    (u) => u.state === 0 && divisionMode(u) === 'hold' && divisionStrength(u) >= ARMOR_SUPPORT_READY && (u.retryTick ?? 0) <= state.tick && d2(u.x, u.y, front % w, (front / w) | 0) > r * r,
+  );
+  if (!go.length) return;
+  const ids = go.slice(0, AI_GUARD_GROUP).map((u) => u.id);
+  const hold = holdTileNear(state, id, front, undefined, ARMOR_PRESSED_DEPTH, ARMOR_HOLD_FAR);
+  if (hold >= 0 && act({ type: 'moveTankDivision', unitIds: ids, tile: hold }).ok) return;
+  for (const u of go.slice(0, AI_GUARD_GROUP)) u.retryTick = state.tick + AI_GUARD_RETRY * TICKS_PER_SECOND;
+}
+
 /** Where a pressed division strikes back into q: q's land nearest it. -1 = none. */
 function counterTile(state: GameState, u: Unit, q: number): number {
   return nearestOf(state, u, new Set([q]), AI_PRESSED_RADIUS + 4).tile;
@@ -1353,7 +1410,11 @@ export function aiDivisionModes(state: GameState, id: number, act: (a: Action) =
     if ((s < AI_STAY_STRENGTH || p.personality === 'turtle') && toRefit(u)) handled.add(u.id);
   }
   mine = mine.filter((u) => !handled.has(u.id) && divisionMode(u) !== 'refit');
-  if (!mine.length || p.personality === 'turtle') return;
+  if (!mine.length) return;
+  if (p.personality === 'turtle') {
+    if (level >= 1) turtleGuard(state, id, mine, act);
+    return;
+  }
   // The war we fight with the most troops (nations before tribes), either way; from Normal up our own attacks count
   // double a defence (the divisions join our push rather than wait to be overrun behind a front we only hold).
   let foe = 0;

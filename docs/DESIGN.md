@@ -1285,7 +1285,20 @@ refit at a Factory. From Normal up (`AI_ATTACK_LEVEL`; Easy keeps the old habits
   working SAM cover and prefer targets within 30 tiles of the border with their owner;
 - each warship type does its job (section 7, "Each warship type's job"): submarines raid trade and landings from
   hiding and dive away from destroyers, destroyers escort landings and sweep for submarines, the nearest free ship
-  covers a landing on a nation.
+  covers a landing on a nation;
+- home waters (`aiHomeDefence`, naval2.ts): enemy surface warships within `AI_HOME_WATERS` (40) tiles of one of our
+  finished Ports are met by the nearest free ships on that sea, as many as the enemy has there (one more from Hard up),
+  on 'hunt' (those out of hunting range sail toward them first); with fewer ships on that sea the fleet keeps its jobs.
+  While such a fleet is there the AI keeps up to 2 (Normal) or 3 (Hard up) more warships than its usual fleet and,
+  without Navigation, researches it first (`aiHomeIntruders`);
+- route floods for every division: an AI drive whose quick route search gave up may flood its land for a route on any
+  tick (one flood a tick in all). The old every-fifth-tick gate met only divisions whose id is a multiple of 5 (they
+  think on a fixed phase of the tick), so on big maps the others waited on a route all war far from the front;
+- turtles keep their divisions holding, but while a nation attacks them up to `AI_GUARD_GROUP` (3) ready divisions
+  holding far from that attack drive to hold just behind its front (`turtleGuard`), where the push presses them and
+  they cut its spearheads;
+- with two divisions and every war it fights overseas (no land border with any nation it fights, no Amphibious Tanks)
+  an AI builds no more divisions (`aiWarsOverseas`): the gold and oil go to the fleet and the landings.
 Air defence: with enemy bombers about and 4+ techs an AI researches Flight and Radar next (`AI_RADAR_VS_AIR`) and
 puts SAM sites about `SAM_FRONT_DEPTH` (24) tiles behind its border with the nation that threatens it most, not
 stacked under another SAM. From Normal up the patrolling airfield is the one (of those not flying support at the main

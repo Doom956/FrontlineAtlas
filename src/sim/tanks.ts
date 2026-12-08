@@ -1196,6 +1196,27 @@ export function spearheadPreview(state: GameState, playerId: number, unitId: num
 // AI
 // ---------------------------------------------------------------------------------------------------------------
 
+/** From Normal up an AI whose wars are all overseas stops adding divisions once it has this many (aiWarsOverseas). */
+export const AI_OVERSEAS_DIVISIONS = 2;
+
+/**
+ * True when every nation `id` fights now (an attack either way) is one it has no land border with, and it fights at
+ * least one, without Amphibious Tanks: divisions can't reach any of those wars (they only move over own land). On the
+ * World map 1 in 8 division-samples at war sat with no land front at all; the gold and oil go to the fleet and the
+ * landings instead (the divisions it has still guard the coast). Pure read.
+ */
+export function aiWarsOverseas(state: GameState, id: number): boolean {
+  if (hasAmphibious(state, id)) return false;
+  const seen = new Set<number>();
+  for (const a of state.attacks) {
+    const other = a.attacker === id ? a.target : a.target === id ? a.attacker : 0;
+    if (other <= 0 || seen.has(other)) continue;
+    seen.add(other);
+    if (frontTiles(state, id, other, 1).length) return false;
+  }
+  return seen.size > 0;
+}
+
 /**
  * AI nations (called from ai.ts on their decision ticks, through applyAction like any player): build a division
  * when rich in armor and a Factory allows it; send idle divisions to spearhead into the nation they are fighting.
@@ -1213,6 +1234,7 @@ export function aiTankDivisions(state: GameState, id: number, act: (a: Action) =
   const c = tankDivisionCost(state, id);
   if (
     tankDivisionCount(state, id) < Math.min(wantMax, tankDivisionLimit(state, id)) &&
+    !(aiAttackLevel(state) >= 1 && mine.length >= AI_OVERSEAS_DIVISIONS && aiWarsOverseas(state, id)) &&
     p.gold > c.gold * TANK_MOBILITY.aiGold &&
     p.iron >= c.iron * TANK_MOBILITY.aiMaterials &&
     p.oil >= c.oil * TANK_MOBILITY.aiMaterials &&
