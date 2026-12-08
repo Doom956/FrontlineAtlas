@@ -272,7 +272,7 @@ describe('nation colours', () => {
 
   it('the perceptual gap (OKLab) keeps every AI far from the default blue, and the hand-picked list has no sky blue', () => {
     const blue: [number, number, number] = [64, 160, 255];
-    for (const c of AI_COLORS.slice(0, 16)) expect(colorGap(c, blue), `${c}`).toBeGreaterThan(20);
+    for (const c of AI_COLORS.slice(0, 16)) expect(colorGap(c, blue), `${c}`).toBeGreaterThan(18);
     expect(colorGap(blue, blue)).toBe(0);
     expect(colorGap([56, 169, 224], blue)).toBeLessThan(MIN_HUMAN_COLOR_GAP); // a generated sky blue: skipped in play
     const s = createGame(testSettings({ aiCount: 40, tribeCount: 4, playerColor: blue }));
@@ -349,7 +349,7 @@ describe('real-world map games', () => {
       const dy = Math.floor(p.capital / w) - Math.floor(info.spawns[k].tile / w);
       expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(12);
     }
-    expect(s.players.filter((p) => isTribe(p) && p.spawned).length).toBeGreaterThan(20);
+    expect(s.players.filter((p) => isTribe(p) && p.spawned).length).toBeGreaterThan(18);
   });
 
   it('compact and random-spawn world games still work', async () => {

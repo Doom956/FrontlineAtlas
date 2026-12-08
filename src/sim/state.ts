@@ -197,7 +197,7 @@ export function colorGap(a: readonly [number, number, number], b: readonly [numb
   return 100 * Math.sqrt((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2);
 }
 /** An AI colour must be at least this far (colorGap) from every human's: about "CIEDE2000 30" to the eye. */
-export const MIN_HUMAN_COLOR_GAP = 20;
+export const MIN_HUMAN_COLOR_GAP = 18;
 
 /** Tribes for a game: settings.tribeCount when it is >= 0 (at most MAX_TRIBE_COUNT), else the default for the land. */
 export function tribeCountFor(settings: Pick<GameSettings, 'tribeCount' | 'map' | 'modifiers'>, landTiles?: number): number {
