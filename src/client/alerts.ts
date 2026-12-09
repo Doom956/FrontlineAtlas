@@ -6,6 +6,7 @@
 // from the state), and the feed that merges repeats into one entry with a count and keeps a kind from flooding the
 // screen (AlertFeed). Client only: reads plain state fields and blockadedPorts / portBlockadedBy (tests/hudReads.ts).
 import { TICKS_PER_SECOND } from '../sim/config';
+import { unitName } from './forces';
 import { blockadedPorts, portBlockadedBy } from '../sim/naval2';
 import type { GameEvent, GameState, Player } from '../sim/types';
 
@@ -63,6 +64,17 @@ export const ALERT_MERGE_MS = 30_000;
 
 // ------------------------------------------------------------------------------------------------ sim events
 
+/** What the firing ship is called ("destroyer", "battleship", else "warship"): the cruise missile in flight remembers its ship. */
+function cruiseShipName(state: GameState, by: number, target: number): string {
+  for (let i = state.units.length - 1; i >= 0; i--) {
+    const m = state.units[i];
+    if (m.type !== 'cruiseMissile' || m.owner !== by || m.targetOwner !== target) continue;
+    const ship = state.units.find((q) => q.id === m.cargo);
+    return ship && ship.type === 'warship' ? unitName(ship).toLowerCase() : 'warship';
+  }
+  return 'warship';
+}
+
 /**
  * The alert for a sim event that concerns `me`, or null (most events are not alerts: they stay in the Events drawer
  * and the usual toasts). Reads the sim's messages, which name players by their names.
@@ -92,7 +104,7 @@ export function alertFromEvent(state: GameState, me: Player, e: GameEvent): Aler
       if (!l || m.startsWith(`${n} launched`) || !m.endsWith(` at ${n}`)) return null;
       const by = m.slice(0, l.index);
       const atom = l[1] === 'an atom bomb';
-      if (l[1] === 'a cruise missile') return { kind: 'incoming', key: `incoming:cruise:${by}`, text: `Cruise missile incoming from ${by}'s warship`, tile: e.tile, icon: 'cruise' };
+      if (l[1] === 'a cruise missile') return { kind: 'incoming', key: `incoming:cruise:${by}`, text: `Cruise missile incoming from ${by}'s ${cruiseShipName(state, e.players[0], me.id)}`, tile: e.tile, icon: 'cruise' };
       return { kind: 'incoming', key: `incoming:${atom ? 'atom' : 'rocket'}:${by}`, text: `${atom ? 'Atom bomb' : 'Rocket'} incoming from ${by}`, tile: e.tile, icon: atom ? 'icbm' : 'rocket' };
     }
     case 'bombing': {

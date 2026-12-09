@@ -4137,6 +4137,14 @@ mark.hw-hit {
   scale: var(--ui, 1);
   transform-origin: bottom center;
   max-width: calc((100vw - 24px) / var(--ui, 1));
+  /* as wide as the screen allows, centred with auto margins (not left 50% and a shift, which the scale above would
+     move off centre), its bars sit centred in it: a wide bar stays centred on the screen and the fit (hud/strikeFit.ts)
+     knows the room; the box itself takes no clicks (see .hud > .hud-bottom) */
+  width: calc((100vw - 24px) / var(--ui, 1));
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  transform: none;
 }
 .hud-top {
   scale: var(--ui, 1);
@@ -6378,4 +6386,135 @@ button.adv-tag {
 }
 .season-line.hidden {
   display: none;
+}
+
+/* ---------------------------------------------------------------- bottom bar: fit to the screen (hud/strikeBar.ts, hud/strikeFit.ts)
+   The command bar sets data-fit 0 (normal), 1 or 2 (smaller) on itself to the first size where everything fits; if size
+   2 still does not fit, the last strikes go into the More tray. Same colours, radius and fonts at every size. */
+.skbar {
+  position: relative;
+}
+/* More: the same button as a strike, three squares for a picture and a count of what is inside */
+.sk-more.sk-more .sk-n {
+  top: 3px;
+  right: 3px;
+  min-width: 14px;
+  padding: 1px 3px 2px;
+  border-radius: 7px;
+  background: var(--metal-3);
+  color: var(--text);
+  font: 600 10px/1 var(--f-label);
+  text-align: center;
+}
+.sk-more.on,
+.sk-more.open {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: rgb(var(--accent-rgb) / 0.16);
+}
+.sk-more.on .sk-w,
+.sk-more.open .sk-w {
+  color: var(--accent-hi);
+}
+/* the tray: a small panel above More with the hidden strikes, right edge on the strikes' right edge */
+.sk-tray {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 6px;
+  background-color: var(--metal);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  border-radius: var(--r-lg);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 10px 30px rgba(0, 0, 0, 0.38);
+}
+.sk-tray .sk {
+  background: var(--metal-2);
+}
+/* shrink step 1 and 2: tighter padding, smaller picture and word, down to a size that still reads */
+.cmdbar[data-fit='1'] .sk,
+.cmdbar[data-fit='1'] .qb-slot.bb {
+  min-width: 42px;
+  padding: 3px 3px 4px;
+  gap: 2px;
+}
+.cmdbar[data-fit='1'] .sk-w,
+.cmdbar[data-fit='1'] .qb-w {
+  font-size: 10.5px;
+}
+.cmdbar[data-fit='1'] .sk-ic,
+.cmdbar[data-fit='1'] .qb-slot.bb .bb-ic {
+  width: 20px;
+  height: 20px;
+}
+.cmdbar[data-fit='2'] .sk,
+.cmdbar[data-fit='2'] .qb-slot.bb {
+  min-width: 36px;
+  height: 42px;
+  padding: 2px 2px 3px;
+  gap: 1px;
+}
+.cmdbar[data-fit='2'] .sk-w,
+.cmdbar[data-fit='2'] .qb-w {
+  font-size: 10px;
+}
+.cmdbar[data-fit='2'] .sk-ic,
+.cmdbar[data-fit='2'] .qb-slot.bb .bb-ic {
+  width: 18px;
+  height: 18px;
+}
+.cmdbar[data-fit='1'] .sk-ic svg,
+.cmdbar[data-fit='2'] .sk-ic svg,
+.cmdbar[data-fit='1'] .qb-slot.bb .bb-ic svg,
+.cmdbar[data-fit='2'] .qb-slot.bb .bb-ic svg {
+  width: 100%;
+  height: 100%;
+}
+.cmdbar[data-fit='2'] .sk-ring {
+  top: 13px;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+}
+@media (min-width: 641px) {
+  .cmdbar[data-fit='1'] .cb-sec {
+    padding: 0 8px;
+  }
+  .cmdbar[data-fit='1'] .qb {
+    gap: 6px;
+  }
+  .cmdbar[data-fit='1'] .qb-build {
+    padding: 0 8px 0 7px;
+    font-size: 14px;
+  }
+  .cmdbar[data-fit='1'] .skbar {
+    padding-left: 6px;
+  }
+  .cmdbar[data-fit='2'] .cb-sec {
+    padding: 0 6px;
+  }
+  .cmdbar[data-fit='2'] .qb {
+    gap: 4px;
+  }
+  .cmdbar[data-fit='2'] .qb-build {
+    padding: 0 6px 0 5px;
+    font-size: 13px;
+  }
+  .cmdbar[data-fit='2'] .skbar {
+    padding-left: 4px;
+  }
+}
+/* phones: the strikes keep their own full row; the tray opens above it */
+@media (max-width: 640px) {
+  .cmdbar .skbar {
+    flex: 1 1 100%;
+    min-width: 0;
+    justify-content: center;
+    padding-left: 0;
+  }
 }
