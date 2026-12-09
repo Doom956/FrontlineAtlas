@@ -1285,7 +1285,27 @@ refit at a Factory. From Normal up (`AI_ATTACK_LEVEL`; Easy keeps the old habits
   working SAM cover and prefer targets within 30 tiles of the border with their owner;
 - each warship type does its job (section 7, "Each warship type's job"): submarines raid trade and landings from
   hiding and dive away from destroyers, destroyers escort landings and sweep for submarines, the nearest free ship
-  covers a landing on a nation.
+  covers a landing on a nation;
+- home waters (`aiHomeDefence`, naval2.ts): enemy surface warships within `AI_HOME_WATERS` (40) tiles of one of our
+  finished Ports are met by our free surface warships within `NAVY_HUNT_DETECT` tiles of them on that sea (not
+  carriers), nearest first until their strength (hp x damage against warships) matches the enemy's there, one ship
+  more from Hard up, on 'hunt' (it finds and chases them by itself). Ships already hunting there keep the job through
+  the fight. When the ships near enough are weaker than the enemy, none go. While such a fleet is there the AI keeps up
+  to 1 (Normal) or 3 (Hard up) more warships than its usual fleet (`AI_HOME_FLEET_EXTRA`) and, without Navigation,
+  researches it first (`aiHomeIntruders`);
+- route floods for every division: when an AI drive's quick route search gives up, a flood of its land finds the
+  route. At most one flood a tick, on one tick in 5, and the allowed phase moves on every think period (2 s), so every
+  division gets its turn (`floodTick`). The old fixed every-fifth-tick gate met only divisions whose id is a multiple of
+  5 (they think on a fixed phase of the tick), so on big maps the others waited on a route all war far from the front.
+  A drive the flood budget turned away tries again at its next think that may flood, not after the full wait of a
+  failed route;
+- turtles keep their divisions holding, but while nations attack them up to `AI_GUARD_GROUP` (3) divisions in all
+  guard those pushes (`turtleGuard`): ready divisions holding far from every push drive to hold just behind the front
+  of the biggest, nearest first, where the push presses them and they cut its spearheads. Divisions already near a
+  push or driving to one count as guards and stay; a guard goes back to refit only when worn (under 60% strength);
+- with two divisions and every war it fights overseas (no land border with any nation it is at war with, counting the
+  recent-war memory, on a landmass with one of its Factories; no Amphibious Tanks) an AI builds no more divisions
+  (`aiWarsOverseas`): the gold and oil go to the fleet and the landings.
 Air defence: with enemy bombers about and 4+ techs an AI researches Flight and Radar next (`AI_RADAR_VS_AIR`) and
 puts SAM sites about `SAM_FRONT_DEPTH` (24) tiles behind its border with the nation that threatens it most, not
 stacked under another SAM. From Normal up the patrolling airfield is the one (of those not flying support at the main

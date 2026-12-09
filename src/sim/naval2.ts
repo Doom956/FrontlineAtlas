@@ -222,7 +222,7 @@ export function warSet(state: GameState): Set<number> {
 }
 
 /** Nations `me` is at war with now (ids ascending; alive and hostile). Do not modify. */
-function foesOf(state: GameState, me: number): number[] {
+export function foesOf(state: GameState, me: number): number[] {
   const c = cache(state);
   c.foes ??= new Map();
   let l = c.foes.get(me);
@@ -1286,6 +1286,8 @@ export function aiNavy(state: GameState, id: number, act: (a: Action) => ActionR
       assign(best, 'escort');
     }
   }
+  // From Normal up: enemy warships off our ports are met by enough of our ships to outnumber them (aiHomeDefence).
+  if (aiAttackLevel(state) >= 1) aiHomeDefence(state, id, fleet, free, assign);
   const rest = fleet.filter((u) => free.has(u.id));
   const foePorts = foe ? buildingsOf(state, foe, 'port').filter((b) => b.owner === foe).length : 0;
   // A dug-in land front with the foe (trenches.ts): the patrolling ships bombard instead (they flatten coastal trenches).
@@ -1329,6 +1331,100 @@ export function aiNavy(state: GameState, id: number, act: (a: Action) => ActionR
     for (let i = 0; i < ids.length; i += MAX_GROUP_UNITS) act({ type: 'setUnitStance', unitIds: ids.slice(i, i + MAX_GROUP_UNITS), stance: s });
   }
   // 'auto' ships at war find enemy coast anywhere in their sea by themselves (warshipThink): no post moves needed.
+}
+
+/** AI home waters: hostile warships within this many tiles of an own finished Port. */
+export const AI_HOME_WATERS = 40;
+
+/** Hostile surface warships (of nations at war with `id`) within AI_HOME_WATERS tiles of one of its finished Ports. */
+export function aiHomeIntruders(state: GameState, id: number): number {
+  const w = state.map.width;
+  const ports: number[] = [];
+  for (const b of buildingsOf(state, id, 'port')) if (b.owner === id && b.buildLeft <= 0) ports.push(b.tile);
+  if (!ports.length) return 0;
+  const r2 = AI_HOME_WATERS * AI_HOME_WATERS;
+  let n = 0;
+  for (const e of state.units) {
+    if (e.type !== 'warship' || e.hp <= 0 || e.owner === id || e.variant === 'submarine' || !atWar(state, id, e.owner)) continue;
+    if (ports.some((t) => d2(t % w, (t / w) | 0, e.x, e.y) <= r2)) n++;
+  }
+  return n;
+}
+
+/**
+ * AI fleets from Normal up (aiNavy): an enemy fleet in our home waters (hostile surface warships within AI_HOME_WATERS
+ * tiles of one of our finished Ports) is met by our free surface warships within NAVY_HUNT_DETECT tiles of the
+ * intruder nearest a Port, on its sea: nearest first until their strength (hp x damage against warships) matches the
+ * enemy's within NAVY_REACH.oddsRadius of that intruder, one ship more from Hard up. They go 'hunt': it sees ships at
+ * war anywhere in its sea and chases them by itself. Ships already on 'hunt' near the intruder or chasing one of the
+ * intruders keep that job and count first, so the defence holds through the fight. Weaker than the enemy there: no
+ * ship goes (a lone ship sent at a stronger fleet only sinks), and carriers keep their post (their wings strike from
+ * there). Before, AI ships blockading or shelling far away let enemy fleets sit off their ports: 2 to 4% of such
+ * samples had an own ship near the intruders. Deterministic (ids, tiles). Returns the defenders' ids.
+ */
+export function aiHomeDefence(state: GameState, id: number, fleet: readonly Unit[], free: Set<number>, assign: (u: Unit, s: WarshipStance) => void): number[] {
+  const w = state.map.width;
+  const ports: number[] = [];
+  for (const b of buildingsOf(state, id, 'port')) if (b.owner === id && b.buildLeft <= 0) ports.push(b.tile);
+  if (!ports.length) return [];
+  const r2 = AI_HOME_WATERS * AI_HOME_WATERS;
+  let threat: Unit | null = null;
+  let threatD = Infinity;
+  const intruders: Unit[] = [];
+  for (const e of state.units) {
+    if (e.type !== 'warship' || e.hp <= 0 || e.owner === id || e.variant === 'submarine' || !atWar(state, id, e.owner)) continue;
+    intruders.push(e);
+    for (const t of ports) {
+      const d = d2(t % w, (t / w) | 0, e.x, e.y);
+      if (d > r2) continue;
+      if (d < threatD || (d === threatD && threat && e.id < threat.id)) {
+        threatD = d;
+        threat = e;
+      }
+    }
+  }
+  if (!threat) return [];
+  const th = threat;
+  // Strength of a ship in a gun fight: its hp x its damage against surface warships (variants.ts).
+  const power = (u: Unit): number => u.hp * navalDamageMul(u, th);
+  const odds2 = NAVY_REACH.oddsRadius * NAVY_REACH.oddsRadius;
+  const theirs = new Set<number>();
+  let foes = 0;
+  for (const e of intruders) {
+    if (d2(e.x, e.y, th.x, th.y) > odds2) continue;
+    theirs.add(e.id);
+    foes += power(e);
+  }
+  const at = shipTile(state, th);
+  const reach2 = NAVY_HUNT_DETECT * NAVY_HUNT_DETECT;
+  const fit = (u: Unit): boolean => free.has(u.id) && u.variant !== 'submarine' && u.variant !== 'carrier' && sameWater(state.map, shipTile(state, u), at);
+  const close = (u: Unit): boolean => d2(u.x, u.y, th.x, th.y) <= reach2;
+  // On the job already: hunting near the intruder, or chasing one of them.
+  const engaged = fleet.filter((u) => fit(u) && warshipStance(u) === 'hunt' && (close(u) || (u.state === 2 && theirs.has(u.chase ?? 0))));
+  const busy = new Set(engaged.map((u) => u.id));
+  const spare = fleet
+    .filter((u) => fit(u) && !busy.has(u.id) && u.state !== 2 && close(u))
+    .sort((a, b) => d2(a.x, a.y, th.x, th.y) - d2(b.x, b.y, th.x, th.y) || a.id - b.id);
+  let have = 0;
+  for (const u of engaged) have += power(u);
+  let all = have;
+  for (const u of spare) all += power(u);
+  if (all < foes) return [];
+  const sent = engaged.slice();
+  let extra = aiAttackLevel(state) >= 2 ? 1 : 0;
+  for (const u of spare) {
+    if (have >= foes) {
+      if (extra <= 0) break;
+      extra--;
+    }
+    sent.push(u);
+    have += power(u);
+  }
+  for (const u of sent) {
+    free.delete(u.id);
+    assign(u, 'hunt');
+  }
+  return sent.map((u) => u.id);
 }
 
 /**

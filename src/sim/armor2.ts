@@ -64,7 +64,7 @@ import { hasAmphibious, narrowWater } from './specials';
 import { armorPocketKillMul, armorPocketMul, armorRefitMul } from './variants';
 import { followedNation, liveFoes, mainFront, unitFollows } from './warTarget';
 import { DIVISION_MODES, TROOP_TYPES, isTribe, isWater } from './types';
-import type { Action, ActionResult, DivisionMode, GameState, Troops, Unit } from './types';
+import type { Action, ActionResult, Attack, DivisionMode, GameState, Troops, Unit } from './types';
 
 const FAIL = (reason: string): ActionResult => ({ ok: false, reason });
 /** A following division keeps its front while it is within this many tiles of the main front (warTarget.ts). */
@@ -326,7 +326,15 @@ function driveTo(state: GameState, u: Unit, dest: number, auto = false, now = fa
   const farR = ARMOR_SUPPORT_RADIUS + 12;
   const far = d2(u.x, u.y, dest % w, (dest / w) | 0) > farR * farR;
   let path = ownLandPath(state, u.owner, unitTile(state, u), dest, auto ? (far ? TANK_MOBILITY.jumpBudget : ARMOR_AUTO_PATH_BUDGET) : undefined);
-  if (!path && auto && !waiting && armorLevel(state, u.owner) >= 1 && (state.players[u.owner]?.isHuman || spend(state, 'floods'))) {
+  const flood = !path && auto && !waiting && armorLevel(state, u.owner) >= 1;
+  const human = !!state.players[u.owner]?.isHuman;
+  if (flood && !human && !spend(state, 'floods')) {
+    // The flood budget is taken this tick: try again on this division's next think that may flood (not the full wait
+    // of a route that doesn't exist).
+    u.retryTick = nextFloodThink(state.tick);
+    return false;
+  }
+  if (flood) {
     // A player's division and AI ones from Normal up (Easy keeps the quick search): the quick search gave up, so a
     // flood of our land finds any route there, or tells a division on support that its front can't be reached over
     // our land (it then supports a front it can reach for a while).
@@ -361,11 +369,13 @@ function driveTo(state: GameState, u: Unit, dest: number, auto = false, now = fa
 function landFlood(state: GameState, owner: number, from: number): Int32Array {
   const map = state.map;
   const { width: w, height: h } = map;
-  const prev = floodScratch(state); // reused (callers read it at once); same result as a fresh array
+  const scratch = floodScratch(state); // reused (callers read it at once); same result as a fresh array
+  const prev = scratch.prev;
   const own = (t: number): boolean => map.owner[t] === owner && !isWater(map.terrain[t]);
   if (!own(from)) return prev;
   prev[from] = from;
   const queue: number[] = [from];
+  scratch.touched = queue; // every tile set below is queued: the next flood clears just these
   for (let head = 0; head < queue.length; head++) {
     const cur = queue[head];
     const cx = cur % w;
@@ -387,14 +397,16 @@ const DX8 = [1, -1, 0, 0, 1, 1, -1, -1];
 const DY8 = [0, 0, 1, -1, 1, -1, 1, -1];
 
 /** landFlood's array, one per game, cleared for each flood. Not game state. */
-const floodScratches = new WeakMap<GameState, Int32Array>();
-function floodScratch(state: GameState): Int32Array {
-  let a = floodScratches.get(state);
-  if (!a || a.length !== state.map.owner.length) {
-    a = new Int32Array(state.map.owner.length);
-    floodScratches.set(state, a);
-  }
-  return a.fill(-1);
+const floodScratches = new WeakMap<GameState, { prev: Int32Array; touched: number[] }>();
+/** landFlood's array with every tile at -1: only the tiles the last flood reached are cleared (not the whole map). */
+function floodScratch(state: GameState): { prev: Int32Array; touched: number[] } {
+  let f = floodScratches.get(state);
+  if (!f || f.prev.length !== state.map.owner.length) {
+    f = { prev: new Int32Array(state.map.owner.length).fill(-1), touched: [] };
+    floodScratches.set(state, f);
+  } else for (const t of f.touched) f.prev[t] = -1;
+  f.touched = [];
+  return f;
 }
 
 /**
@@ -406,10 +418,27 @@ const budgets = new WeakMap<GameState, { tick: number; scans: number; floods: nu
 function spend(state: GameState, kind: 'scans' | 'floods'): boolean {
   let b = budgets.get(state);
   if (!b || b.tick !== state.tick) budgets.set(state, (b = { tick: state.tick, scans: 0, floods: 0 }));
-  if (kind === 'floods' && state.tick % ARMOR_FLOOD_EVERY_TICKS !== 0) return false;
+  if (kind === 'floods' && !floodTick(state.tick)) return false;
   if (b[kind] >= (kind === 'scans' ? ARMOR_SCANS_PER_TICK : 1)) return false;
   b[kind]++;
   return true;
+}
+
+/** Division think period in ticks (divisionStep: support / refit modes think every ARMOR_SUPPORT_SCAN_SECONDS). */
+const THINK_TICKS = Math.max(1, Math.round(ARMOR_SUPPORT_SCAN_SECONDS * TICKS_PER_SECOND));
+/**
+ * Ticks that may run an AI land flood: one in ARMOR_FLOOD_PHASES, and the allowed phase moves on by one every think
+ * period. Divisions think on a fixed phase of the tick (staggered by id): with a fixed allowed phase (every fifth
+ * tick, as before) only divisions whose id is a multiple of 5 could ever flood; now each gets its turn every
+ * ARMOR_FLOOD_PHASES think periods. Same rate as before (2 floods a second at most), from the tick number alone.
+ */
+function floodTick(tick: number): boolean {
+  return tick % ARMOR_FLOOD_PHASES === Math.floor(tick / THINK_TICKS) % ARMOR_FLOOD_PHASES;
+}
+/** The next tick after `tick` on the same think phase that may flood (driveTo: a drive the budget refused waits only that long). */
+function nextFloodThink(tick: number): number {
+  for (let k = 1; k <= ARMOR_FLOOD_PHASES; k++) if (floodTick(tick + k * THINK_TICKS)) return tick + k * THINK_TICKS;
+  return tick + ARMOR_FLOOD_PHASES * THINK_TICKS;
 }
 
 /** The route from `from` to a flooded tile `to` (landFlood), without `from` (like ownLandPath). */
@@ -627,8 +656,13 @@ function aiMayBlitz(state: GameState, u: Unit, tile: number): boolean {
 
 /** Smarter armour work budgets per tick (spend): strike scans, ... */
 const ARMOR_SCANS_PER_TICK = 1;
-/** ... and one land flood of an AI drive every this many ticks */
-const ARMOR_FLOOD_EVERY_TICKS = 5;
+/**
+ * ... and land floods of AI drives: at most one per tick, on one tick in this many (floodTick). The allowed phase used
+ * to be fixed (every fifth tick) while a division thinks on a fixed phase too (every ARMOR_SUPPORT_SCAN_SECONDS,
+ * staggered by id), so only divisions whose id is a multiple of 5 ever flooded. On big maps the others whose quick
+ * route search gave up waited on a route all war, far from the front (41% of AI division time at war on the World map).
+ */
+const ARMOR_FLOOD_PHASES = 5;
 /** Cut lines are looked for within this many tiles of the front at Normal / Hard up. */
 const ARMOR_CUT_SCAN_NORMAL = 16;
 const ARMOR_CUT_SCAN_HARD = 20;
@@ -1303,6 +1337,64 @@ function liveFoe(state: GameState, id: number, mine: readonly Unit[], skip = 0):
   return 0;
 }
 
+/** Turtle divisions that guard the fronts of the attacks on them (turtleGuard), all together. */
+export const AI_GUARD_GROUP = 3;
+/** A guard drive that found no route is not tried again for this many seconds. */
+const AI_GUARD_RETRY = 30;
+
+/**
+ * Turtles from Normal up (aiDivisionModes): they keep their divisions holding, but while nations attack them up to
+ * AI_GUARD_GROUP divisions guard those pushes: ready ones holding far from every push (over ARMOR_SUPPORT_RADIUS + 12
+ * tiles from its focus) drive to hold just behind the front of the biggest one (ARMOR_PRESSED_DEPTH tiles in), nearest
+ * first; there the push presses them and they cut its spearheads (above). Divisions already near a push or driving to
+ * one count as its guards and stay (no trips across the country when another push becomes the biggest), and the rest
+ * stay home for the next push or a landing. Before, a turtle's divisions sat at their Factories far from every war
+ * (over half of the far-from-the-front division time of AIs at war on the World map). Deterministic (attack and unit ids).
+ */
+function turtleGuard(state: GameState, id: number, mine: readonly Unit[], act: (a: Action) => ActionResult): void {
+  const w = state.map.width;
+  const pushes: Attack[] = [];
+  for (const a of state.attacks) {
+    if (a.target !== id || a.attacker <= 0 || a.focusTile < 0 || isTribe(state.players[a.attacker]) || !isFoe(state, id, a.attacker)) continue;
+    pushes.push(a);
+  }
+  if (!pushes.length) return;
+  const r = ARMOR_SUPPORT_RADIUS + 12;
+  const nearPush = (t: number): boolean => pushes.some((a) => d2(t % w, (t / w) | 0, a.focusTile % w, (a.focusTile / w) | 0) <= r * r);
+  // Guards already: every division of ours near a push (holding, striking or spearheading) or driving to one.
+  let guards = 0;
+  for (const u of state.units) {
+    if (u.type !== 'tankDivision' || u.owner !== id || u.hp <= 0 || divisionMode(u) === 'refit') continue;
+    if (nearPush(u.state === 1 ? u.target : unitTile(state, u))) guards++;
+  }
+  const room = AI_GUARD_GROUP - guards;
+  if (room <= 0) return;
+  // The biggest push (ties: lower attack id), and our border tile nearest its focus.
+  let push = pushes[0];
+  for (const a of pushes) if (total(a.troops) > total(push.troops) || (total(a.troops) === total(push.troops) && a.id < push.id)) push = a;
+  const fx = push.focusTile % w;
+  const fy = (push.focusTile / w) | 0;
+  let front = -1;
+  let fd = Infinity;
+  for (const t of frontTiles(state, id, push.attacker)) {
+    const d = d2(t % w, (t / w) | 0, fx, fy);
+    if (d < fd || (d === fd && t < front)) {
+      fd = d;
+      front = t;
+    }
+  }
+  if (front < 0) return;
+  const go = mine
+    .filter((u) => u.state === 0 && divisionMode(u) === 'hold' && divisionStrength(u) >= ARMOR_SUPPORT_READY && (u.retryTick ?? 0) <= state.tick && !nearPush(unitTile(state, u)))
+    .sort((a, b) => d2(a.x, a.y, fx, fy) - d2(b.x, b.y, fx, fy) || a.id - b.id)
+    .slice(0, room);
+  if (!go.length) return;
+  const hold = holdTileNear(state, id, front, undefined, ARMOR_PRESSED_DEPTH, ARMOR_HOLD_FAR);
+  if (hold >= 0) act({ type: 'moveTankDivision', unitIds: go.map((u) => u.id), tile: hold });
+  // Those that found no route (or no hold tile) wait before the next try (each try is a full route search).
+  for (const u of go) if (u.state === 0) u.retryTick = state.tick + AI_GUARD_RETRY * TICKS_PER_SECOND;
+}
+
 /** Where a pressed division strikes back into q: q's land nearest it. -1 = none. */
 function counterTile(state: GameState, u: Unit, q: number): number {
   return nearestOf(state, u, new Set([q]), AI_PRESSED_RADIUS + 4).tile;
@@ -1350,10 +1442,16 @@ export function aiDivisionModes(state: GameState, id: number, act: (a: Action) =
         continue;
       }
     }
-    if ((s < AI_STAY_STRENGTH || p.personality === 'turtle') && toRefit(u)) handled.add(u.id);
+    // Turtles fall back to refit whenever pressed, except from Normal up while strong: a turtle's guards (turtleGuard)
+    // hold the front they were sent to rather than drive home and back again.
+    if ((s < AI_STAY_STRENGTH || (turtle && level < 1)) && toRefit(u)) handled.add(u.id);
   }
   mine = mine.filter((u) => !handled.has(u.id) && divisionMode(u) !== 'refit');
-  if (!mine.length || p.personality === 'turtle') return;
+  if (!mine.length) return;
+  if (p.personality === 'turtle') {
+    if (level >= 1) turtleGuard(state, id, mine, act);
+    return;
+  }
   // The war we fight with the most troops (nations before tribes), either way; from Normal up our own attacks count
   // double a defence (the divisions join our push rather than wait to be overrun behind a front we only hold).
   let foe = 0;

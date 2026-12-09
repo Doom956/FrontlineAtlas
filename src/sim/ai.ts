@@ -120,7 +120,7 @@ import { aiSpend, aiTechOrder, rejectedBranch } from './aispending';
 import { allyTrustDiscount } from './spending';
 import { techStatus } from './techtree';
 import { aiTankDivisions } from './tanks';
-import { aiNavy, atWar as navalAtWar, supportingShips } from './naval2';
+import { aiHomeIntruders, aiNavy, atWar as navalAtWar, supportingShips } from './naval2';
 import { batteriesCovering } from './defense';
 import { aiCruise } from './cruise';
 import { aiStealth } from './stealth';
@@ -175,6 +175,26 @@ const AI_PROCURE_COMMITTED = 2.5;
 const AI_PROCURE_BUILDING_PRIO = 5;
 /** Landings: hostile warships this close to the start or the landing tile count against it (seaContested). */
 const AI_LANDING_WATCH = 60;
+/**
+ * Extra warships an AI keeps while enemy warships are off its ports (naval), by aiAttackLevel (Easy, Normal, Hard up):
+ * as many more as there are intruders, up to this. Normal gets one (a new player's fleet off an AI coast meets a
+ * little more resistance, not a new fleet).
+ */
+export const AI_HOME_FLEET_EXTRA = [0, 1, 3] as const;
+
+/** Warships AI `id` keeps on top of its usual fleet now (naval): enemy surface warships off its ports, up to AI_HOME_FLEET_EXTRA. */
+export function aiHomeFleetExtra(state: GameState, id: number): number {
+  const level = aiAttackLevel(state);
+  if (level < 1) return 0;
+  return Math.min(AI_HOME_FLEET_EXTRA[Math.min(level, 2)], aiHomeIntruders(state, id));
+}
+
+/** From Normal up: enemy warships off our ports and no Navigation yet: Navigation is researched first (nextTech). */
+export function aiNavigationFirst(state: GameState, id: number): boolean {
+  const p = state.players[id];
+  if (!p || aiAttackLevel(state) < 1 || hasTech(p, 'navigation') || techStatus(state, id, 'navigation') !== 'available') return false;
+  return aiHomeIntruders(state, id) > 0;
+}
 /** Manual bomb targets (strikeTarget) within this many tiles of the border with their owner score this much more. */
 const AI_STRIKE_FRONT = 30;
 const AI_STRIKE_FRONT_BONUS = 15;
@@ -1787,6 +1807,8 @@ function nextTech(ctx: Ctx): TechId | null {
   if (AI_RADAR_VS_AIR && p.techs.length >= AI_RADAR_MIN_TECHS && !hasTech(p, 'radar') && enemyAirThreat(ctx)) {
     if (techStatus(state, ctx.id, 'radar') === 'available') return 'radar';
   }
+  // From Normal up: enemy warships off our ports and no Navigation yet: Navigation first (warships to meet them).
+  if (aiNavigationFirst(state, ctx.id)) return 'navigation';
   // Facing a runaway leader: the bomb first, once it can be researched.
   if (NUKE_COALITION_RESEARCH && ctx.coalition && ctx.diff.nukes && !hasTech(p, 'nuclearFission')) {
     for (const t of NUKE_PATH) if (!hasTech(p, t) && techStatus(state, ctx.id, t) === 'available') return t;
@@ -2364,7 +2386,9 @@ function naval(ctx: Ctx): void {
     const ports = buildingsOf(state, id, 'port').filter((b) => b.buildLeft <= 0);
     let ships = 0;
     for (const u of state.units) if (u.owner === id && u.type === 'warship') ships++;
-    const cap = Math.round(prof.naval * 4 + (ctx.enemies.length ? 1 : 0) + (doctrineActive(state, id) === 'naval' ? 2 : 0) + focusExtra(state, id, 'warships'));
+    // From Normal up an enemy fleet off our ports raises the fleet we keep (as many more as they have there, up to
+    // AI_HOME_FLEET_EXTRA): before, admirals aside, AIs kept 2 or 3 ships and lost them one by one to bigger fleets.
+    const cap = Math.round(prof.naval * 4 + (ctx.enemies.length ? 1 : 0) + (doctrineActive(state, id) === 'naval' ? 2 : 0) + focusExtra(state, id, 'warships')) + aiHomeFleetExtra(state, id);
     const c = unitCost(state, id, 'warship');
     if (ports.length && ships < cap && p.gold > c.gold * 2 && p.iron >= c.iron && p.oil >= c.oil) {
       const variant = aiWarshipVariant(state, id); // destroyers, battleships, submarines, carriers (variantsAI.ts)
