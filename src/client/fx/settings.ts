@@ -3,12 +3,14 @@
 // for tests and this page only). Sounds have their own volumes.
 // Reduce motion keeps the effects but drops the screen shake and the idle motion of units and fronts.
 import { getSettings, setSetting } from '../settings/store';
+import { autoLevel } from '../render/autoQuality';
 
 /** Where the switch was kept before settings/store.ts (no longer read). */
 export const FX_STORAGE_KEY = 'borderfall.fx.v1';
 
 export function fxEnabled(): boolean {
-  return getSettings().effects;
+  // Auto graphics quality drops the effects (smoke, flashes, blasts) from level 2 when frames stay slow
+  return getSettings().effects && autoLevel() < 2;
 }
 
 export function setFxEnabled(on: boolean): void {

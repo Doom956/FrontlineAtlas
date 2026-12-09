@@ -159,6 +159,8 @@ export interface SupplyFrame {
   tickF: number;
   /** real clock (ms), for smoke and the wakes */
   nowMs: number;
+  /** Auto graphics quality, level 2: trains are drawn as simple dots (render/autoQuality.ts) */
+  simple?: boolean;
 }
 
 const hashTiles = (t: ArrayLike<number>): number => {
@@ -752,7 +754,14 @@ export class SupplyLayer {
       const sp = this.screenPath(r.flow, ox, oy, z);
       ctx.save();
       ctx.globalAlpha *= fade;
-      drawTrain(ctx, { path: sp, head: head * z, cars, owner: color, scale: spriteScale(z), dpr: f.dpr, timeMs: f.nowMs });
+      if (f.simple) {
+        // lighter graphics: a dot where the train's head is, in its owner's colour
+        const hp = pointAt(sp, head * z);
+        ctx.fillStyle = `rgb(${color[0]},${color[1]},${color[2]})`;
+        ctx.beginPath();
+        ctx.arc(hp.x, hp.y, Math.max(2, 0.6 * z), 0, Math.PI * 2);
+        ctx.fill();
+      } else drawTrain(ctx, { path: sp, head: head * z, cars, owner: color, scale: spriteScale(z), dpr: f.dpr, timeMs: f.nowMs });
       ctx.restore();
       this.lights?.addTrain({ path: sp, head: head * z, cars, scale: spriteScale(z), alpha: fade });
       drawn++;

@@ -167,6 +167,38 @@ export function colorSeen(a: readonly [number, number, number], b: readonly [num
   return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
 }
 
+/**
+ * How far apart two colours look in OKLab, x100 (about 0 for the same colour; the default blue against a sky blue is
+ * about 10, against red about 40). Arithmetic and sqrt only (gamma by a square and a root, the cube root by Newton
+ * steps), so every machine gives the same number. Display only: colours never enter the hash.
+ */
+export function colorGap(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const lab = (c: readonly [number, number, number]): [number, number, number] => {
+    const lin = (v: number): number => {
+      const x = v / 255;
+      return x <= 0.04045 ? x / 12.92 : x * x * Math.sqrt(x); // close to ((x + 0.055) / 1.055) ^ 2.4 for a colour test
+    };
+    const cbrt = (t: number): number => {
+      if (t <= 0) return 0;
+      let y = 1;
+      for (let i = 0; i < 14; i++) y = (2 * y + t / (y * y)) / 3;
+      return y;
+    };
+    const r = lin(c[0]);
+    const g = lin(c[1]);
+    const bl = lin(c[2]);
+    const l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+    const m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+    const sv = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * sv, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * sv, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * sv];
+  };
+  const p = lab(a);
+  const q = lab(b);
+  return 100 * Math.sqrt((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2);
+}
+/** An AI colour must be at least this far (colorGap) from every human's: about "CIEDE2000 30" to the eye. */
+export const MIN_HUMAN_COLOR_GAP = 18.5;
+
 /** Tribes for a game: settings.tribeCount when it is >= 0 (at most MAX_TRIBE_COUNT), else the default for the land. */
 export function tribeCountFor(settings: Pick<GameSettings, 'tribeCount' | 'map' | 'modifiers'>, landTiles?: number): number {
   return tribesFor(settings, landTiles);
@@ -238,7 +270,7 @@ export function createGame(settings: GameSettings, preloaded?: MapData | null, o
   const humanCount = seats.length;
   const names = shuffle(rng, AI_NAMES.slice());
   // AI colours in order, skipping ones that look like a human's colour (the default blue next to an AI's sky blue).
-  let colors = AI_COLORS.filter((c) => seats.every((h) => colorDist(c, h.color) > 90 && colorSeen(c, h.color) >= MIN_HUMAN_COLOR_DIST));
+  let colors = AI_COLORS.filter((c) => seats.every((h) => colorDist(c, h.color) > 90 && colorSeen(c, h.color) >= MIN_HUMAN_COLOR_DIST && colorGap(c, h.color) >= MIN_HUMAN_COLOR_GAP));
   if (colors.length === 0) colors = AI_COLORS.slice();
   const aiCount = Math.max(0, Math.min(MAX_AI_COUNT, Math.floor(settings.aiCount)));
   // World maps: AI nations are the real countries (in the map's spread-out order) at their capitals.

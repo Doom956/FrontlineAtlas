@@ -2,6 +2,7 @@
 // the same sim in lockstep (mpgame.ts): turns from the server drive the ticks, actions go out as intents.
 // First the art lab gate: an art lab build opened at #artlab shows the lab and never starts the game (artlab/gate.ts).
 import { setLookOverride, type MapLook } from './render/seasonView';
+import { autoLevel, autoQuality, forceAutoLevel, qualityIsAuto } from './render/autoQuality';
 import { setSettingsProbes, wireSettings } from './settings/apply';
 import './artlab/gate';
 import './styles.css';
@@ -942,11 +943,37 @@ function runTicks(s: Session, dt: number): void {
   if (n >= max) acc = Math.min(acc, STEP_MS); // fell behind: drop the backlog
 }
 
+/**
+ * Feeds the Auto graphics quality monitor one drawn frame of the player's own game. The cost is the time since the
+ * last frame, or (on the light map, which is capped to fewer frames on purpose) the work done in this one.
+ */
+function autoQualityFrame(cur: Session, now: number, rawDt: number, work: number): void {
+  if (aqSession !== cur) {
+    aqSession = cur;
+    aqSaid = false;
+    autoQuality.reset();
+    aqFrom = now + 4000; // the first seconds of a game (shaders, the map's first draw) are not judged
+  }
+  const playing = cur.human && !cur.mp?.replaying && cur.state.phase !== 'over' && document.visibilityState === 'visible';
+  if (!playing || now < aqFrom || rawDt > 5000) return;
+  const level = autoQuality.push(renderer.lite ? work : rawDt, now, qualityIsAuto());
+  if (level !== null && level > 0 && !aqSaid) {
+    aqSaid = true;
+    cur.hud?.notice('Lighter graphics on to keep the game smooth (Settings, Graphics)');
+  }
+}
+
 /** Rolling frame cost (ms) for the test hook: sim ticks, renderer, HUD. */
 const perf = { sim: 0, render: 0, hud: 0, frames: 0 };
 
+/** Auto graphics quality (render/autoQuality.ts): the game it is measuring, when it starts to, whether it spoke yet */
+let aqSession: Session | null = null;
+let aqFrom = 0;
+let aqSaid = false;
+
 function frame(now: number): void {
-  const dt = Math.min(MAX_FRAME_MS, Math.max(0, now - last));
+  const rawDt = Math.max(0, now - last);
+  const dt = Math.min(MAX_FRAME_MS, rawDt);
   last = now;
   const s = session;
   if (s) {
@@ -1021,6 +1048,7 @@ function frame(now: number): void {
         perf.render += t3 - t2;
         perf.hud += performance.now() - t3;
         perf.frames++;
+        autoQualityFrame(cur, now, rawDt, performance.now() - t0);
       } catch (err) {
         console.error('Render error', err);
       }
@@ -1070,6 +1098,8 @@ declare global {
        * the game's (null = the game's again); returns the look drawn last frame (render/seasonView.ts). Looks only.
        */
       lookAt: (o?: { playTicks?: number; tick?: number } | null) => MapLook | null;
+      /** Auto graphics quality now (0 = full, 3 = lightest); with a number, sets it by hand (tests: the next frames may move it) */
+      autoQuality: (level?: number) => number;
     };
   }
 }
@@ -1118,6 +1148,13 @@ window.__borderfall = {
     const s = parseMapStyle(style);
     if (s) setMapStyle(s);
     return mapStyle();
+  },
+  autoQuality: (level?: number) => {
+    if (level !== undefined) {
+      forceAutoLevel(level);
+      if (level === 0) aqSaid = false; // tests: the once-per-game message may come again
+    }
+    return autoLevel();
   },
   lookAt: (o) => {
     if (o !== undefined) setLookOverride(o);

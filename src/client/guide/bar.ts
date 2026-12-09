@@ -32,6 +32,12 @@ const ARROW_KEEP_OUT = '.bm, .sp, .drawer, .ncard, .bsel, .orders-bar, .advisor'
 /** Gap (px) between the bar and the HUD's bottom stack; more when an arrow points into the stack. */
 const GAP = 8;
 const ARROW_ROOM = 44;
+/** Layout is measured when something changed (resize, a click or key press, a new step) or at most this often (ms). */
+const LAYOUT_MS = 250;
+/** After a click or key press the panels may have changed: measure again once this much time has passed (ms). */
+const SETTLE_MS = 90;
+/** Room (px) the top strip needs for the one-line chip (its height plus the margin above and below). */
+const CHIP_ROOM = 36 + 12 + 4;
 
 type Box = { left: number; right: number; top: number; bottom: number };
 
@@ -62,6 +68,17 @@ export class GuideBar {
   /** the bar's width on one line for the text it shows (0 = not measured yet: assume the widest) */
   private natW = 0;
   private natKey = '';
+  // layout is read only when something changed or a few times a second (reads right after the HUD's writes cost a
+  // reflow every frame); between measurements a map-tile ring is moved from the numbers kept here
+  private dirtyAt = 0;
+  private lastLayout = -1e9;
+  private snap: { host: DOMRect; vh: number; tucked: boolean; top: boolean; stackTop: number; panels: Box[]; keepOut: Box[]; bar: Box } | null = null;
+  private topKey = '';
+  private topH = 0;
+  private viewKey = '';
+  private readonly onChange = (): void => {
+    if (!this.dirtyAt) this.dirtyAt = performance.now();
+  };
 
   constructor(
     h: GuideBarHandlers,
@@ -87,6 +104,9 @@ export class GuideBar {
     this.bar.append(head, this.text, acts);
     this.el.append(this.light.spot, this.light.arrow, this.bar);
     setVisible(this.el, false);
+    window.addEventListener('resize', this.onChange);
+    window.addEventListener('pointerdown', this.onChange, true);
+    window.addEventListener('keydown', this.onChange, true);
   }
 
   /** Draws a step or tip (null hides the guide). */
@@ -99,6 +119,11 @@ export class GuideBar {
       return;
     }
     setVisible(this.el, true);
+    const vk = `${v.id}|${v.kind}|${v.text}|${v.readOnly}|${v.tile}`;
+    if (vk !== this.viewKey) {
+      this.viewKey = vk;
+      this.dirtyAt = -1; // measure on the next frame
+    }
     setClass(this.bar, 'is-tip', v.kind === 'tip');
     this.bar.dataset.step = v.id;
     this.bar.dataset.kind = v.kind;
@@ -135,6 +160,36 @@ export class GuideBar {
   frame(): void {
     const v = this.view;
     if (!v || this.covered) return;
+    const now = performance.now();
+    const due = this.dirtyAt === -1 || (this.dirtyAt > 0 && now - this.dirtyAt >= SETTLE_MS) || now - this.lastLayout >= LAYOUT_MS;
+    if (due || !this.snap) {
+      this.dirtyAt = 0;
+      this.lastLayout = now;
+      this.layout(v);
+    } else if (v.tile >= 0 && !v.target) this.trackTile(v);
+  }
+
+  /** Between measurements: the tile ring follows the camera from the boxes kept at the last measurement. */
+  private trackTile(v: GuideView): void {
+    const s = this.snap;
+    const pt = this.tilePoint(v.tile);
+    if (!s || !pt) {
+      this.light.hide();
+      return;
+    }
+    const inBox = (b: Box): boolean => pt.x >= b.left && pt.x <= b.right && pt.y >= b.top && pt.y <= b.bottom;
+    if (s.tucked || s.panels.some(inBox)) {
+      this.light.hide();
+      return;
+    }
+    const avoidBottom = s.top ? s.vh - s.stackTop : s.vh - Math.min(s.stackTop, s.bar.top);
+    const avoidTop = s.top ? s.bar.bottom : 0;
+    this.light.onPoint(pt.x, pt.y, pt.r, s.host, { top: avoidTop, bottom: avoidBottom });
+    const ab = this.light.arrowBox;
+    if (s.keepOut.some((b) => overlaps(b, ab))) this.light.hideArrow();
+  }
+
+  private layout(v: GuideView): void {
     const host = this.el.getBoundingClientRect();
     const vw = host.width || window.innerWidth;
     const vh = host.height || window.innerHeight;
@@ -152,7 +207,6 @@ export class GuideBar {
     }
     const tucked = narrow && panels.some((p) => p.el.matches(BAR_PANELS));
     const fold = narrow && !tucked && panels.length > 0;
-    setClass(this.el, 'tucked', tucked);
     setClass(this.el, 'fold', fold);
 
     // bottom: just above the HUD's bottom stack (its visible parts)
@@ -167,6 +221,7 @@ export class GuideBar {
     const gap = target?.closest('.hud-bottom') ? ARROW_ROOM : GAP;
 
     let top = false;
+    let away = false;
     if (!tucked) {
       const br = this.bar.getBoundingClientRect();
       const k = this.bar.offsetWidth > 0 && br.width > 0 ? br.width / this.bar.offsetWidth : 1;
@@ -209,17 +264,37 @@ export class GuideBar {
       for (const p of panels) if (!sides.has(p.el)) keep.push(p.box);
       top = !narrow && (room < 320 || keep.some((b) => overlaps(bottomBox, b)));
       setClass(this.bar, 'top', top);
+      if (!top) setClass(this.bar, 'chip', false);
       if (top) {
         // the free strip at the top between the standings and the cluster
         const lb = document.querySelector<HTMLElement>('.hud .lb')?.getBoundingClientRect();
         const cl = document.querySelector<HTMLElement>('.hud .cluster')?.getBoundingClientRect();
         const l = (lb && lb.width ? lb.right - host.left : 0) + 12;
         const r = (cl && cl.width ? cl.left - host.left : vw) - 12;
-        const w = Math.max(260, Math.min(720, r - l));
-        this.bar.style.left = `${Math.round(l + Math.max(0, (r - l - w) / 2))}px`;
+        // a strip too narrow for a full bar while a panel is open: a small chip that stays inside it (never over the
+        // cluster's buttons); with no panel open the bar keeps its usual minimum width
+        const squeezeChip = r - l < 260 && panels.length > 0;
+        const w = squeezeChip ? Math.max(150, r - l) : Math.max(260, Math.min(720, r - l));
+        const x0 = Math.round(l + Math.max(0, (r - l - w) / 2));
+        this.bar.style.left = `${x0}px`;
         this.bar.style.top = '12px';
         this.bar.style.bottom = '';
         this.bar.style.maxWidth = `${Math.round(w)}px`;
+        // never over an open panel: the room above the highest panel that reaches under the strip. The bar keeps its
+        // full text where that is tall enough; else it folds to a one-line chip (text cut short), and where even that
+        // does not fit it steps aside (hidden) until the panel closes
+        let avail = Infinity;
+        for (const p of panels) if (p.box.right > x0 && p.box.left < x0 + w) avail = Math.min(avail, p.box.top);
+        const tk = `${key}|${Math.round(w)}`;
+        if (tk !== this.topKey) {
+          this.topKey = tk;
+          this.bar.classList.remove('chip');
+          this.topH = this.bar.offsetHeight;
+        }
+        const need = this.topH + 12 + 6;
+        const chip = squeezeChip || avail < need;
+        setClass(this.bar, 'chip', chip);
+        away = avail < CHIP_ROOM;
       } else {
         this.bar.style.left = squeezed ? `${Math.round(mid)}px` : '50%';
         this.bar.style.top = '';
@@ -228,19 +303,30 @@ export class GuideBar {
       }
     }
 
+    setClass(this.el, 'tucked', tucked || away);
+    // what the next frames (the tile ring moving with the camera) work from until the next measurement
+    const barR = rel(this.bar.getBoundingClientRect());
+    const keepOut: Box[] = [];
+    for (const p of document.querySelectorAll<HTMLElement>(ARROW_KEEP_OUT)) {
+      if (p.classList.contains('hidden') || (target && p.contains(target))) continue;
+      const r = p.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) keepOut.push(rel(r));
+    }
+    this.snap = { host, vh, tucked: tucked || away, top, stackTop, panels: panels.map((p) => p.box), keepOut, bar: barR };
+
     // the ring and arrow: hidden while a panel covers their target, the arrow never over another panel
     const holder = target ? panels.find((p) => p.el.contains(target)) : undefined;
     const under = (b: Box): boolean => panels.some((p) => p !== holder && !p.el.contains(target ?? null) && overlaps(p.box, b));
     if (target) {
       const tb = rel(target.getBoundingClientRect());
       // phones with a panel up: only a target inside that panel keeps its ring
-      if ((tucked && !holder) || under(tb)) {
+      if (((tucked || away) && !holder) || under(tb)) {
         this.light.hide();
         return;
       }
       this.light.onElement(target, host);
     } else if (pt) {
-      if (tucked || under({ left: pt.x - 1, right: pt.x + 1, top: pt.y - 1, bottom: pt.y + 1 })) {
+      if (tucked || away || under({ left: pt.x - 1, right: pt.x + 1, top: pt.y - 1, bottom: pt.y + 1 })) {
         this.light.hide();
         return;
       }
@@ -255,17 +341,13 @@ export class GuideBar {
     }
     // the arrow never sits on another panel's text (the orders bar, the build menu's foot, a drawer)
     const ab = this.light.arrowBox;
-    for (const p of document.querySelectorAll<HTMLElement>(ARROW_KEEP_OUT)) {
-      if (p.classList.contains('hidden') || (target && p.contains(target))) continue;
-      const r = p.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0 && overlaps(rel(r), ab)) {
-        this.light.hideArrow();
-        break;
-      }
-    }
+    if (keepOut.some((b) => overlaps(b, ab))) this.light.hideArrow();
   }
 
   destroy(): void {
+    window.removeEventListener('resize', this.onChange);
+    window.removeEventListener('pointerdown', this.onChange, true);
+    window.removeEventListener('keydown', this.onChange, true);
     this.el.remove();
   }
 }

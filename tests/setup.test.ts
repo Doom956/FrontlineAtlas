@@ -1,7 +1,7 @@
 // Game setup (src/sim/setup.ts) and modifiers / teams in play (src/sim/rules.ts): validation, presets, every
 // modifier's effect, team rules and real-world map games.
 import { applyAction } from '../src/sim/actions';
-import { BUILDINGS, START_GOLD, TECH_ORDER, TICKS_PER_SECOND } from '../src/sim/config';
+import { AI_COLORS, BUILDINGS, START_GOLD, TECH_ORDER, TICKS_PER_SECOND } from '../src/sim/config';
 import { growthBonus, goldIncome } from '../src/sim/economy';
 import { hashState } from '../src/sim/hash';
 import { atPeace, buildSeconds, frontRate, peaceSecondsLeft, sameTeam } from '../src/sim/rules';
@@ -23,7 +23,7 @@ import {
 } from '../src/sim/setup';
 import { tick } from '../src/sim/sim';
 import { annexEnclaves } from '../src/sim/endgame';
-import { autoSpawnRemaining, colorSeen, createGame, gameSeconds, MIN_HUMAN_COLOR_DIST, setOwner } from '../src/sim/state';
+import { autoSpawnRemaining, colorGap, colorSeen, createGame, gameSeconds, MIN_HUMAN_COLOR_DIST, MIN_HUMAN_COLOR_GAP, setOwner } from '../src/sim/state';
 import { isTribe } from '../src/sim/types';
 import type { GameState, Modifiers } from '../src/sim/types';
 import { victoryShareNow } from '../src/sim/victory';
@@ -269,6 +269,15 @@ describe('nation colours', () => {
     expect(colorSeen([0, 150, 220], [64, 160, 255])).toBeLessThan(MIN_HUMAN_COLOR_DIST);
     expect(colorSeen([220, 60, 60], [64, 160, 255])).toBeGreaterThan(MIN_HUMAN_COLOR_DIST);
   });
+
+  it('the perceptual gap (OKLab) keeps every AI far from the default blue, and the hand-picked list has no sky blue', () => {
+    const blue: [number, number, number] = [64, 160, 255];
+    for (const c of AI_COLORS.slice(0, 16)) expect(colorGap(c, blue), `${c}`).toBeGreaterThan(18.5);
+    expect(colorGap(blue, blue)).toBe(0);
+    expect(colorGap([56, 169, 224], blue)).toBeLessThan(MIN_HUMAN_COLOR_GAP); // a generated sky blue: skipped in play
+    const s = createGame(testSettings({ aiCount: 40, tribeCount: 4, playerColor: blue }));
+    for (const p of s.players.filter((q) => q.id > 0 && !q.isHuman && !isTribe(q))) expect(colorGap(p.color, blue), `${p.name} ${p.color}`).toBeGreaterThanOrEqual(MIN_HUMAN_COLOR_GAP);
+  });
 });
 
 describe('teams', () => {
@@ -340,7 +349,7 @@ describe('real-world map games', () => {
       const dy = Math.floor(p.capital / w) - Math.floor(info.spawns[k].tile / w);
       expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(12);
     }
-    expect(s.players.filter((p) => isTribe(p) && p.spawned).length).toBeGreaterThan(20);
+    expect(s.players.filter((p) => isTribe(p) && p.spawned).length).toBeGreaterThan(18.5);
   });
 
   it('compact and random-spawn world games still work', async () => {

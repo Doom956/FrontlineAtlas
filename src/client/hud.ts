@@ -611,6 +611,11 @@ export class Hud {
     this.ctx.confirm(text, label, run);
   }
   /** Opens a drawer (closing another); with toggle, a second press closes it. */
+  /** One plain line as a toast (used once per game by Auto graphics quality); clicking it opens Settings. */
+  notice(text: string): void {
+    this.toasts.show({ text, kind: 'info', icon: 'info', ms: 9000, key: 'auto-quality', onClick: () => this.openDrawer('settings') });
+  }
+
   openDrawer(id: DrawerId, toggle = false): void {
     // a watcher has no army, forces, research, diplomacy or buildings of its own
     if (this.watching && id !== 'events' && id !== 'legend' && id !== 'settings') return;

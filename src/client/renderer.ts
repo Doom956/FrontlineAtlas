@@ -27,6 +27,8 @@ import { FrontLayer } from './render/fronts';
 import { TreatyLines } from './render/treatyLines';
 import { HeartlandLayer } from './render/heartland';
 import { liteWanted, MapGL } from './render/glmap';
+import { autoLevel } from './render/autoQuality';
+import { getSettings } from './settings/store';
 import { mapStyle } from './render/mapStyle';
 import { Map2D } from './render/map2d';
 import { TrenchFeed } from './render/trenchFeed';
@@ -349,7 +351,7 @@ export class Renderer {
       if (fogOn && fog) (this.map2d as Map2D | null)?.setFog(fog.tex, fog.bw, fog.bh);
     }
     if (gl) {
-      const lite = liteWanted(gl.liteAuto);
+      const lite = liteWanted(gl.liteAuto, getSettings().quality, autoLevel());
       if (gl.lite !== lite) {
         // graphics quality changed in Settings: the light map on or off, the canvas sized again, the palette again
         gl.setLite(lite);
@@ -426,7 +428,9 @@ export class Renderer {
       wctx.setTransform(d, 0, 0, d, 0, 0);
       holdLabels(wctx);
     }
-    this.lights.begin(look.lights > 0.01);
+    // Auto quality level 1 and up: no night lights and no glow (render/autoQuality.ts)
+    const lamps = autoLevel() < 1;
+    this.lights.begin(lamps && look.lights > 0.01);
     this.buildings.lights = this.lights;
     this.supply.lights = this.lights;
     this.units.lights = this.lights;
@@ -476,7 +480,7 @@ export class Renderer {
       ctx.restore();
     }
     // the lights over the shade (nothing by day), then what the world art held back: capitals, labels
-    this.lights.draw(ctx, state, camera, look, d);
+    if (lamps) this.lights.draw(ctx, state, camera, look, d);
     this.lights.begin(false);
     if (wl) {
       this.overlays.capitals(ctx, state, camera, this.colors, me, FAR_ZOOM, nowMs);
@@ -488,7 +492,7 @@ export class Renderer {
     this.stats.nightLamps = this.lights.drawn;
     this.stats.trains = this.supply.trains;
     // fire and blasts: a glow round each blast (brighter at night), then the blasts, shells and flashes, unshaded
-    this.lights.drawGlows(ctx, camera, look, this.blastGlows(nowMs), d);
+    if (lamps) this.lights.drawGlows(ctx, camera, look, this.blastGlows(nowMs), d);
     this.overlays.effects(ctx, state, camera, frac);
     // shells, turret flashes and explosions over the units
     this.pfx.drawAir(ctx, camera, nowMs, this.units, d, this.colors);
@@ -538,7 +542,7 @@ export class Renderer {
   /** What the supply layer needs of this frame. */
   private supplyFrame(state: GameState, camera: Camera, view: { x0: number; y0: number; x1: number; y1: number }, dpr: number, nowMs: number, frac: number): SupplyFrame {
     const fog = this.fog?.active ? this.fog : null;
-    return { state, terr: this.terr, camX: camera.x, camY: camera.y, zoom: camera.zoom, viewW: camera.viewW, viewH: camera.viewH, view, colors: this.colors, dpr, me: this.humanId, visible: fog ? (t) => fog.visible(t) : null, fogGen: fog ? fog.gen : -1, tickF: state.tick + frac, nowMs };
+    return { state, terr: this.terr, camX: camera.x, camY: camera.y, zoom: camera.zoom, viewW: camera.viewW, viewH: camera.viewH, view, colors: this.colors, dpr, me: this.humanId, visible: fog ? (t) => fog.visible(t) : null, fogGen: fog ? fog.gen : -1, tickF: state.tick + frac, nowMs, simple: autoLevel() >= 2 };
   }
 
   /** Owner of a tile as this client knows it (fog of war: last seen, 0 where never seen). */

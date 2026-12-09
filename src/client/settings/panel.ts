@@ -230,7 +230,7 @@ export class SettingsPanel {
       quality.set(q);
       const info = qualityInfo();
       const now = info ? (q === 'auto' ? ` Auto uses ${info.software ? 'Low here: this browser draws without a graphics card' : 'High here'}.` : '') : '';
-      setText(qualityNote, `Low draws a simpler map at half the sharpness and fewer frames a second, for slow computers.${now}`);
+      setText(qualityNote, `Low draws a simpler map at half the sharpness and fewer frames a second, for slow computers.${now} While you play, Auto also switches off night lights, effects and fancy trains in steps if the game runs slowly. High and Low are never changed.`);
     });
 
     // day and night on the map (look only): off keeps it noon; the seasons always show
