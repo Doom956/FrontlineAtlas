@@ -10,22 +10,25 @@ import type { GameState, Player } from '../../sim/types';
 import type { TutorialApi, TutorialChapter } from './engine';
 
 /** "Show me" on a named tile. */
-const at =
+export const at =
   (key: string) =>
   (s: GameState): number =>
     tutorialTile(s, key);
 
 /** An own attack on `target` (0 = wilderness) is running. */
-const attacking = (s: GameState, me: Player, target: number): boolean => s.attacks.some((a) => a.attacker === me.id && a.target === target);
+export const attacking = (s: GameState, me: Player, target: number): boolean => s.attacks.some((a) => a.attacker === me.id && a.target === target);
 const homeTroops = (me: Player): number => me.troops.infantry + me.troops.armor + me.troops.artillery;
 
 /** Tops gold (and science) up to what the step costs, so a slow start never blocks it. */
-function topUp(api: TutorialApi, need: { gold?: number; science?: number; troops?: number }): void {
+export function topUp(api: TutorialApi, need: { gold?: number; iron?: number; oil?: number; science?: number; troops?: number; armor?: number }): void {
   const me = api.me();
   api.grant({
     gold: Math.max(0, (need.gold ?? 0) - me.gold),
+    iron: Math.max(0, (need.iron ?? 0) - me.iron),
+    oil: Math.max(0, (need.oil ?? 0) - me.oil),
     science: Math.max(0, (need.science ?? 0) - me.science),
     troops: Math.max(0, (need.troops ?? 0) - homeTroops(me)),
+    armor: Math.max(0, (need.armor ?? 0) - me.troops.armor),
   });
 }
 
@@ -38,13 +41,17 @@ const AGRI = TECHS.agriculture;
 
 export const QUICK_TUTORIAL: TutorialChapter = {
   id: TUTORIAL_ID,
-  title: 'Tutorial',
+  title: 'Basics',
   minutes: 5,
+  icon: 'play',
+  blurb: 'Your first minutes: expand, build, attack, research',
+  endTitle: 'You know the basics.',
+  endText: 'Play a game now, or learn more in Tutorials.',
   steps: [
     {
       id: 'spawn',
       label: 'Place your capital',
-      text: 'Click land in the middle of the screen to place your capital.',
+      text: 'Click the ringed land in the middle of the screen to place your capital there.',
       tile: at('spawn'),
       onEnter: (api) => api.centre(api.tile('spawn')),
       done: (_s, me) => me.spawned,
@@ -80,7 +87,7 @@ export const QUICK_TUTORIAL: TutorialChapter = {
       id: 'city',
       label: 'Build a City',
       text: 'Click City in the bottom bar, then your land, to build a City: more troops and gold.',
-      target: 'build-city || build-menu-btn',
+      target: 'build-city || bm-city || build-menu-btn',
       tile: at('citySite'),
       onEnter: (api) => topUp(api, { gold: CITY.cost + 50 }),
       done: (s, me) => [...s.buildings.values()].some((b) => b.owner === me.id && b.type === 'city'),
@@ -88,7 +95,7 @@ export const QUICK_TUTORIAL: TutorialChapter = {
     {
       id: 'tribe',
       label: 'Take a tribe',
-      text: 'Click the grey tribe to the north-east. Not touching it yet? Expand first.',
+      text: 'Click the grey tribe to the north (ringed). Not touching it yet? Expand toward it first.',
       tile: at('tribe'),
       onEnter: (api) => {
         api.finish(); // the City stands at once
@@ -128,6 +135,7 @@ export const QUICK_TUTORIAL: TutorialChapter = {
       label: 'Pick a tech',
       text: `Click ${AGRI.name} (farms grow faster). Techs cost science and gold.`,
       target: 'tech-agriculture || tab-research',
+      next: 'agriculture',
       // any tech counts (an Arsenal item bought instead too)
       done: (_s, me) => me.researching !== null || me.techs.length > 0 || (me.procuring?.length ?? 0) > 0,
     },

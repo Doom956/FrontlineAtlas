@@ -45,7 +45,7 @@ export function offerLeftText(o: Pick<OfferInfo, 'secondsLeft'>): string {
   return formatSeconds(o.secondsLeft);
 }
 
-/** An offer made to you, in plain words ("Red asks for peace and gives you 86 tiles"). */
+/** An offer made to you, in plain words ("Red offers peace for 3 min and gives you 86 tiles"). */
 export function offerSentence(s: GameState, o: OfferInfo): string {
   const from = s.players[o.from]?.name ?? 'Someone';
   if (o.kind === 'pact') {
@@ -55,7 +55,7 @@ export function offerSentence(s: GameState, o: OfferInfo): string {
   const gives = o.youGive !== 'none' ? `gives you ${termAmount(s, o.from, o.to, o.youGive)}` : '';
   const wants = o.theyGive !== 'none' ? `wants ${termAmount(s, o.to, o.from, o.theyGive)} from you` : '';
   const terms = [gives, wants].filter(Boolean).join(' and ');
-  return `${from} asks for peace for ${formatSeconds(PEACE_DURATION)}${terms ? ` and ${terms}` : ''}`;
+  return `${from} offers peace for ${formatSeconds(PEACE_DURATION)}${terms ? ` and ${terms}` : ''}`;
 }
 /**
  * A treaty event in the local player's words: "Red refused your peace offer", "You and Red made peace for 5 min",

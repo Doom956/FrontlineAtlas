@@ -5,7 +5,7 @@
 //   The tutorial's id is 'basics' (the first chapter of the old chapter list), so finishing either counts.
 // The overlay (overlay.ts) draws the runner's view; the controller (controller.ts) ties both to the HUD.
 import type { TutorialChapterId, TutorialGrant } from '../../sim/tutorialScenario';
-import type { GameState, Player } from '../../sim/types';
+import type { GameState, Player, TechId } from '../../sim/types';
 
 export type { TutorialChapterId };
 
@@ -24,6 +24,8 @@ export interface TutorialUi {
   selectedUnits: number;
   /** the building being placed (build mode), else null */
   buildMode: string | null;
+  /** the Supply layer is on (Map key) */
+  showSupply?: boolean;
   /** the click mode: 'none', 'build', 'barrage', 'bomb', 'missile', 'paradrop', 'pillarPick', 'spawnWarship', ... */
   mode: string;
   /** the strike being aimed ('barrage', 'bomb', 'paradrop', 'rocket', 'atomBomb'), else null */
@@ -58,11 +60,25 @@ export interface TutorialApi {
   weaken(aiId: number, infantry: number): void;
   /** makes an AI attack the player now (a "defend" step); false if it can't */
   enemyAttack(aiId: number): boolean;
+  /** an AI sends a tank division at the player's tile (a "defend" step); false if it can't */
+  enemyTanks(aiId: number, tile: number): boolean;
+  /** a frozen AI accepts the player's alliance request and peace or pact offer to it; true if something was signed */
+  accept(aiId: number): boolean;
+  /** an AI offers the player plain peace now (clears a refusal wait); false if not possible */
+  offerPeace(aiId: number): boolean;
+  /** damages a nation's supply hub on a tile, as the player's bomb would */
+  hitHub(owner: number, tile: number): boolean;
+  /** sets the Bomb salvo size (bombers per click; 0 = All) when it is smaller (a step that needs a wing to get through) */
+  bombSalvoAtLeast(n: 3 | 5 | 0): void;
   /** finishes the player's constructions, upgrades, research and queued units now */
   finish(): void;
   /** ends the spawn phase once the player has placed the start */
   startNow(): boolean;
   openPanel(name: 'build' | 'research' | 'arsenal' | 'forces' | 'doctrine' | 'diplomacy'): void;
+  /** drops the unit selection (a step whose next click must not move the selected ships) */
+  clearSelection?(): void;
+  /** closes the open drawer and the build menu */
+  closePanels?(): void;
   /** brings a tile into view (zooms in a little when far out) */
   centre(tile: number): void;
 }
@@ -79,11 +95,17 @@ export interface TutorialStep {
    * A function picks it from the game (e.g. one nation's row in the standings).
    */
   target?: string | ((s: GameState) => string);
-  /** the tile "Show me" centres (-1 = no button) */
+  /** the tile "Show me" centres and rings (-1 = no button); without a target the ring also shows when the step starts */
   tile?: (s: GameState) => number;
+  /** a different line for the card while the step stalls (e.g. a salvo came back without the goal); null = the step's text */
+  hint?: (s: GameState, me: Player) => string | null;
+  /** the Research or Arsenal card that wears the Next flag during this step (the one the text asks for) */
+  next?: TechId;
   /** absent = a read-only step with a Next button */
   done?: (s: GameState, me: Player, ui: TutorialUi) => boolean;
   onEnter?: (api: TutorialApi) => void;
+  /** runs on every check while this step is current: puts back what a lesson needs (a target that got destroyed, a spent wing) */
+  keep?: (api: TutorialApi, s: GameState, me: Player) => void;
 }
 
 /** The tutorial (a list of steps on one practice game). Engine tests use small ones of their own. */
@@ -93,6 +115,13 @@ export interface TutorialChapter {
   /** about how long it takes */
   minutes: number;
   steps: TutorialStep[];
+  /** icon of the chapter card (hud/glyph lineIcon name) */
+  icon?: string;
+  /** one plain line for the chapter card */
+  blurb?: string;
+  /** the closing card: its headline and line (default: the basics' words) */
+  endTitle?: string;
+  endText?: string;
 }
 
 // ------------------------------------------------------------------------------------------------ progress
@@ -144,6 +173,11 @@ export function markChapterDone(id: TutorialChapterId): void {
 
 export function isChapterDone(id: TutorialChapterId): boolean {
   return loadProgress().done.includes(id);
+}
+
+/** Chapter ids finished at least once, read once per call. */
+export function doneChapters(): TutorialChapterId[] {
+  return loadProgress().done;
 }
 
 /** True while the one-time "try the tutorial" hint is still due: never finished and never shown. */
@@ -209,6 +243,7 @@ export class TutorialRunner {
     while (!this.finished && guard-- > 0) {
       this.enter();
       const st = this.chapter.steps[this.i];
+      this.keepUp(st, s, me);
       if (!st.done || !this.check(st, s, me, ui)) return;
       this.advance('done');
     }
@@ -240,6 +275,18 @@ export class TutorialRunner {
       console.error(`Tutorial step ${st.id}: onEnter failed`, err);
     }
     this.onChange();
+  }
+
+  private keepUp(st: TutorialStep, s: GameState, me: Player): void {
+    if (!st.keep) return;
+    try {
+      st.keep(this.api, s, me);
+    } catch (err) {
+      if (!this.warned.has(`keep:${st.id}`)) {
+        this.warned.add(`keep:${st.id}`);
+        console.error(`Tutorial step ${st.id}: keep() failed`, err);
+      }
+    }
   }
 
   private check(st: TutorialStep, s: GameState, me: Player, ui: TutorialUi): boolean {

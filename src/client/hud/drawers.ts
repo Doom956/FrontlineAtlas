@@ -6,7 +6,7 @@ import { ANTI_RADAR_LABEL, aimAntiRadar, antiRadarButton, antiRadarOffered, esco
 import { defenseLines } from '../defenseView';
 import { activeFog } from '../fog/fogView';
 import { enterWarshipSpawnMode } from '../selection';
-import { buildSeconds, researchRule, treatyBetween, unitAllowed } from '../../sim/rules';
+import { buildSeconds, formatSeconds, researchRule, treatyBetween, unitAllowed } from '../../sim/rules';
 import { aircraftCap, buildCostAt, buildingAt, chargesReady, canBuild, countBuildings, nextChargeIn } from '../../sim/buildings';
 import { attacksOf } from '../../sim/combat';
 import {
@@ -391,7 +391,7 @@ export class DiplomacyPage implements DrawerPage {
   private key = '';
   /** per ally: status line and the two requests (kept across rebuilds so an open picker stays open) */
   private helps = new Map<number, AllyHelp>();
-  /** lines that count down ("0:25 left to answer"): set on every update, not rebuilt under the pointer */
+  /** lines that count down ("Answer in 25 s"): set on every update, not rebuilt under the pointer */
   private live: ((s: GameState) => void)[] = [];
 
   constructor(private ctx: HudCtx) {
@@ -493,7 +493,8 @@ export class DiplomacyPage implements DrawerPage {
             from,
             (g) => {
               const cur = treatyOffersOf(g, me.id).find((x) => x.from === from && x.to === me.id);
-              return `${cur ? offerSentence(g, cur).replace(`${g.players[from].name} `, '') : 'Offer gone'}. ${left(g)} left to answer`;
+              const what = cur ? offerSentence(g, cur).replace(`${g.players[from].name} `, '') : 'offer gone';
+              return `${what.charAt(0).toUpperCase()}${what.slice(1)}. Answer in ${left(g)}`;
             },
             [acc, dec],
             'offer',
@@ -504,7 +505,7 @@ export class DiplomacyPage implements DrawerPage {
         b.append(
           row(
             r.from,
-            (g) => `Wants an alliance. ${reqLeft(g, r.from, me.id)} left to answer`,
+            (g) => `Wants an alliance. Answer in ${formatSeconds(Math.max(0, Math.ceil(((g.allianceRequests.find((x) => x.from === r.from && x.to === me.id)?.expiresTick ?? g.tick) - g.tick) / TICKS_PER_SECOND)))}`,
             [
               btn('Accept', 'primary mini', () => this.ctx.act({ type: 'answerAlliance', from: r.from, accept: true }), 'accept'),
               btn('Decline', 'mini', () => this.ctx.act({ type: 'answerAlliance', from: r.from, accept: false }), 'decline'),

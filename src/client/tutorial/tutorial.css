@@ -201,6 +201,32 @@
 .tut-card.top .tut-acts {
   flex: none;
 }
+/* docked under the top bar (overlay.ts dock): the open panels start below it */
+.hud.tut-docked .drawer {
+  top: var(--tut-room);
+  max-height: calc((100% - var(--tut-room) - 100px * var(--ui, 1)) / var(--ui, 1));
+}
+.hud.tut-docked aside.drawer[data-page='research'] {
+  max-height: calc((100% - var(--tut-room) - 84px * var(--ui, 1)) / var(--ui, 1));
+}
+.tut-card.top {
+  background-color: var(--metal);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  z-index: 5;
+}
+@media (max-width: 720px) {
+  .tut-card.top {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .tut-card.top .tut-text {
+    flex: 1 1 100%;
+    order: -1;
+  }
+  .tut-card.top .tut-head {
+    flex: 1;
+  }
+}
 
 /* ---------------------------------------------------------------- spotlight */
 .tut-spot {
@@ -345,4 +371,39 @@
 /* a map tile (spotlight.ts onPoint): a round ring */
 .tut-spot.round {
   border-radius: 50%;
+}
+
+/* ---------------------------------------------------------------- the Tutorials list (menuEntry.ts) */
+.tut-list-menu {
+  margin-top: 8px;
+}
+.btn.menu-row.tut-card-row {
+  min-height: 60px;
+  padding-block: 8px;
+}
+.tut-card-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tut-card-name {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-weight: 600;
+}
+.tut-card-start {
+  font: 600 12px/1 var(--f-ui);
+  text-transform: none;
+  color: var(--brass-hi);
+}
+.tut-card-blurb {
+  font: 400 13px/1.3 var(--f-ui);
+  text-transform: none;
+  color: var(--dim);
+}
+.menu-row .menu-row-lead {
+  color: var(--brass);
 }

@@ -115,6 +115,20 @@ describe('quick bar picks', () => {
     expect(q.togglePin('silo')).toBe(false);
   });
 
+  it('startFresh (tutorials) drops earlier pins and uses and saves nothing', () => {
+    const st = memStore();
+    const a = new QuickPicks(st);
+    a.togglePin('factory');
+    a.use('port');
+    a.startFresh();
+    expect(a.list(QUICK_SLOTS)).toEqual(['city', 'farm', 'market', 'barracks', 'fort', 'port']);
+    a.use('lab');
+    a.togglePin('silo');
+    const b = new QuickPicks(st);
+    expect(b.isPinned('factory')).toBe(true); // the player's own picks stay as they were
+    expect(b.isPinned('silo')).toBe(false);
+  });
+
   it('remembers pins and uses in its store and ignores bad data', () => {
     const st = memStore();
     const a = new QuickPicks(st);

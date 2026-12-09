@@ -151,7 +151,8 @@ export type { GameMode };
 // GameState supplyNet; new event kinds. No new Actions (strikes on hubs use the existing ones).
 // 25: seasons in the sim (seasons.ts).
 // 26: submarines fire cruise missiles with Naval Mastery (Unit.revealedUntil); faster state hash, same values.
-export const PROTOCOL_VERSION = 26;
+// 27: smarter AI tanks and warships (armor2.ts, naval2.ts, tanks.ts, ai.ts); same state, different AI moves.
+export const PROTOCOL_VERSION = 27;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;
 /** Longest chat message (characters, after cleaning). */

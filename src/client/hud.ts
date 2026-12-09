@@ -14,7 +14,8 @@
 // The DOM is built once. update() runs every frame but only does cheap work there; texts and lists refresh at
 // ~5 Hz through each part's update().
 import { blitzHint } from './blitzUi';
-import { getSettings, setSetting } from './settings/store';
+import { getSettings, newPlayerPassOn, noteGameFinished, setSetting } from './settings/store';
+import { NewPlayerPass } from './hud/newPlayer';
 import { activeFog, fogEvent, UNMET_TOAST } from './fog/fogView';
 import { reconHint } from './hud/variantOrders';
 import { VARIANT_NAMES } from '../sim/variants';
@@ -24,7 +25,7 @@ import { treatyOffersOf } from '../sim/treaty';
 import { offerSentence, treatyEventText, treatyIcon } from './hud/treatyUi';
 import { mods } from '../sim/rules';
 import { gameSeconds } from '../sim/state';
-import type { GameEvent, GameState, Player } from '../sim/types';
+import type { GameEvent, GameState, Player, TechId } from '../sim/types';
 import type { AudioManager } from './audio';
 import type { Camera } from './camera';
 import { isTribe } from './compat';
@@ -180,6 +181,10 @@ export class Hud {
   private radial: RadialMenu;
   /** a tutorial game: its steps say when to pick a doctrine, so the unlock toast stays quiet */
   private tutorialGame = false;
+  /** new-player pass (hud/newPlayer.ts): controls appear when useful, for the first games */
+  private pass: NewPlayerPass;
+  /** this game's end was counted for the pass */
+  private finishCounted = false;
   private ctxOpen: UiState['contextMenu'] = null;
   private tip: HTMLElement;
   private tipTarget: HTMLElement | null = null;
@@ -319,6 +324,15 @@ export class Hud {
     this.advisor = new AdvisorStrip(this.ctx);
     if (hudOpts.tutorial) this.advisor.quiet();
     this.tutorialGame = !!hudOpts.tutorial;
+    this.pass = new NewPlayerPass(
+      {
+        setDrawer: (id, shown) => this.cluster.gateDrawer(id, shown),
+        setSeason: (shown) => this.cluster.gateSeason(shown),
+        setBuilds: (only) => this.bar.quick.setOnly(only),
+        note: (key, text) => this.toasts.show({ text, kind: 'info', icon: 'info', ms: 9000, key }),
+      },
+      () => !this.watching && !this.tutorialGame && newPlayerPassOn(),
+    );
     if (!hudOpts.tutorial) {
       this.guide = new GuideController(this.ctx, {
         ui: () => tutorialUiFacts(this.ui, this.tutorialView()),
@@ -542,6 +556,7 @@ export class Hud {
       if (!watching) this.bar.update(state, me);
       this.board.update(state, me);
       this.cluster.update(state, me);
+      this.updatePass(state, me, watching);
       if (!watching) this.card.update(state, me);
       this.drawer.update(state, me);
       this.advisor.toastUp = this.toasts.count > 0;
@@ -633,6 +648,7 @@ export class Hud {
     if (id === 'events') {
       this.cluster.setUnread(false);
     }
+    this.pass.revealDrawer(id); // a hotkey or a hint opened it: its button shows from now on
     this.setHelp(false);
     // phones: a drawer and the nation card both span the width; one at a time, so neither hides the other's name
     if (isPhone()) this.card.close();
@@ -707,9 +723,37 @@ export class Hud {
     if (this.drawer.open !== id) this.openDrawer(id);
     if (id === 'research') this.drawer.page<ResearchPage>('research').setTab(name === 'arsenal' ? 'arsenal' : 'research');
   }
+  /** Tutorial mode: the quick bar starts from its defaults (no pins or most-used picks from earlier games) and saves nothing. */
+  tutorialFreshQuickBar(): void {
+    this.bar.quick.picks.startFresh();
+  }
+  /** Tutorial mode: drops the unit selection (the next map click is not "move the selected ships"). */
+  tutorialClearSelection(): void {
+    this.ui.selection = [];
+  }
+  /** Tutorial mode: closes an open drawer or the build menu. */
+  tutorialClosePanels(): void {
+    if (this.bar.quick.menu.open) this.bar.quick.menu.close();
+    if (this.drawer.open) {
+      if (this.drawer.open === 'building') this.ui.selectedTile = -1;
+      this.drawer.hide();
+    }
+  }
   /** Centres a tile (zooms in when far out). */
   centreOn(tile: number): void {
     this.focusTile(tile, true);
+  }
+  /** Tutorial mode: the Research or Arsenal card that wears the Next flag (null = the usual pick). */
+  tutorialNext(tech: TechId | null): void {
+    this.drawer.page<ResearchPage>('research').preferNext = tech;
+  }
+  /** Screen point (px, relative to the HUD) of a tile's centre. */
+  tilePoint(tile: number): { x: number; y: number; zoom: number } | null {
+    const s = this.state;
+    if (!s || tile < 0) return null;
+    const w = s.map.width;
+    const p = this.camera.tileToScreen((tile % w) + 0.5, ((tile / w) | 0) + 0.5);
+    return { x: p.x, y: p.y, zoom: this.camera.zoom };
   }
 
   /** What the radial menu offers for a tile (kept public for tests). */
@@ -963,6 +1007,22 @@ export class Hud {
     }
   }
 
+  /** The new-player pass (hud/newPlayer.ts): controls appear when useful; a control the guide or advisor points at appears at once. */
+  private updatePass(state: GameState, me: Player, watching: boolean): void {
+    if (!watching && this.guide) {
+      // a control the guide or the advisor points at shows now, with its "New:" note
+      for (const m of this.guide.target.matchAll(/open-(\w+)/g)) this.pass.revealDrawer(m[1], true);
+      const d = this.advisor.wantsDrawer;
+      if (d) this.pass.revealDrawer(d, true);
+    }
+    this.pass.update(state, me);
+    // a finished game counts toward the pass (not a tutorial, not a spectator)
+    if (state.phase === 'over' && !this.finishCounted && !watching && !this.tutorialGame && !this.hudOpts.watch) {
+      this.finishCounted = true;
+      noteGameFinished();
+    }
+  }
+
   // ---- events: history drawer, toasts for what matters, floaters on the map ----
 
   private drainEvents(state: GameState, me: Player): void {
@@ -979,6 +1039,7 @@ export class Hud {
       if (this.drawer.open !== 'events' && e.kind !== 'tradeDelivered' && e.kind !== 'info') {
         this.cluster.setUnread(true);
       }
+      if (e.kind !== 'tradeDelivered' && e.kind !== 'info') this.pass.noteEvent();
       this.eventToast(state, me, e, focus);
       this.eventFloater(state, e);
     }
@@ -997,6 +1058,7 @@ export class Hud {
   }
 
   private raiseAlert(a: AlertSpec, tick: number): void {
+    this.pass.noteAlert();
     const { entry } = this.alertFeed.push(a, performance.now(), tick);
     this.alertStack.show(entry);
   }

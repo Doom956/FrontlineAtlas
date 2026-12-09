@@ -161,4 +161,13 @@ describe('air missions', () => {
     expect(wingStatus(s, b).mission).toBe('superiority');
     expect(pillarSummary(s, 1).wingsOnMission).toBe(1);
   });
+
+  it('a wing at its Airfield is not "away"; one with bombers flying is', () => {
+    const s = game();
+    const field = at(s, 8, 8);
+    expect(pillarSummary(s, 1).wings).toBe(1);
+    expect(pillarSummary(s, 1).wingsAway).toBe(0);
+    s.units.push({ ...s.units[0], id: newId(s), type: 'bomber', home: field, hp: 10 });
+    expect(pillarSummary(s, 1).wingsAway).toBe(1);
+  });
 });
