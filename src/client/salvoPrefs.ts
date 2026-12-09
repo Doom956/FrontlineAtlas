@@ -45,3 +45,31 @@ export function nextSalvo(n: SalvoSize): SalvoSize {
   return SALVO_SIZES[(i + 1) % SALVO_SIZES.length];
 }
 
+
+// ------------------------------------------------------------------------------------------------ Area mode
+
+/** Area mode on per strike (the toggle next to the salvo sizes). Bombs and rockets are remembered; atom bombs start off. */
+export type AreaPrefs = Record<SalvoKind, boolean>;
+const AREA_KEY = 'frontline.salvo.area.v1';
+
+export function loadArea(): AreaPrefs {
+  const out: AreaPrefs = { bomb: false, rocket: false, atomBomb: false };
+  try {
+    const raw = globalThis.localStorage?.getItem(AREA_KEY);
+    if (!raw) return out;
+    const v = JSON.parse(raw) as Partial<Record<SalvoKind, unknown>>;
+    out.bomb = v.bomb === true;
+    out.rocket = v.rocket === true;
+  } catch {
+    /* private mode / blocked storage: defaults */
+  }
+  return out;
+}
+
+export function saveArea(p: AreaPrefs): void {
+  try {
+    globalThis.localStorage?.setItem(AREA_KEY, JSON.stringify({ bomb: p.bomb, rocket: p.rocket }));
+  } catch {
+    /* not remembered: fine */
+  }
+}

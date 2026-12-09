@@ -314,14 +314,19 @@ export function instruction(state: GameState, me: Player, m: TargetMode, ui?: Pi
     case 'barrage':
       return `Barrage: click enemy land within ${barrageRange(me)} tiles of your border.`;
     case 'bomb':
-      return `Bombing run ${salvoLabel(salvoOf(ui, 'bomb'))}: click enemy land.`;
+      return `Bombing run ${salvoLabel(salvoOf(ui, 'bomb'))}: click enemy land.${areaHint(ui, 'bomb')}`;
     case 'paradrop':
       return 'Paratroopers: click enemy or empty land inside a blue ring.';
     case 'rocket':
-      return `Rocket ${salvoLabel(salvoOf(ui, 'rocket'))}: click enemy land anywhere on the map.`;
+      return `Rocket ${salvoLabel(salvoOf(ui, 'rocket'))}: click enemy land anywhere on the map.${areaHint(ui, 'rocket')}`;
     case 'atomBomb':
-      return `Atom bomb ${salvoLabel(salvoOf(ui, 'atomBomb'))}: click a target. It hits all within ${ATOM_RADIUS} tiles, yours too.`;
+      return `Atom bomb ${salvoLabel(salvoOf(ui, 'atomBomb'))}: click a target. It hits all within ${ATOM_RADIUS} tiles, yours too.${areaHint(ui, 'atomBomb')}`;
   }
+}
+
+/** At x1 there is no Area toggle: say how to get it. */
+function areaHint(ui: Pick<UiState, 'salvo'> | undefined, kind: SalvoKind): string {
+  return salvoOf(ui, kind) === 1 ? ' Pick x3 or more to mark an Area.' : '';
 }
 
 /** Enters a strike's target mode when it is ready; otherwise returns the line that says why not ('' = entered). */

@@ -303,7 +303,7 @@ export class StrikeBar {
       const size = kind ? salvoOf(this.ctx.ui, kind) : 1;
       setText(b.size, kind && size !== 1 ? salvoLabel(size) : '');
       const head = st.state === 'ready' ? 'Ready' : st.state === 'cooldown' ? 'Reloading' : st.state === 'locked' ? 'Locked' : 'Not now';
-      const salvo = kind ? `\nSalvo ${salvoTip(kind, size)}. Change it at the top while you aim.` : '';
+      const salvo = kind ? `\nSalvo ${salvoTip(kind, size)}. Change it at the top while you aim; with Area on, you mark a circle and the salvo spreads over the best targets in it.` : '';
       setTip(b.root, `${info.name}\n${head}: ${st.line}${salvo}\n${info.what}\n${info.counter}`);
     }
     for (const m of masteries) this.paintMastery(m);

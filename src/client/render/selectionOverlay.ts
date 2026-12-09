@@ -18,6 +18,7 @@ import { FAR_ZOOM, markerSize } from './buildings';
 import type { UiState } from '../uiState';
 import { ACCENT_FILL_RGB, ACCENT_RGB, ACCENT_TEXT, accentStroke, css, MAP_NUM_FAMILY } from './common';
 import { pocketPreview } from '../pillars';
+import { areaActive } from '../areaStrike';
 
 const AREA_MS = 1000;
 const RED = '#ff6b5e';
@@ -46,6 +47,7 @@ export class SelectionOverlay {
     }
     if (ui.mode.kind === 'adminTile' && ui.mode.brush && ui.hoverTile >= 0) this.brush(ctx, state, cam, ui.hoverTile, ui.mode.radius ?? 0);
     if (ui.buildingSel.ids.length) this.buildingOutlines(ctx, state, cam, ui);
+    if (ui.area.mark.phase !== 'idle' && areaActive(ui)) this.areaCircle(ctx, state, cam, ui);
     const b = ui.selectBox;
     if (b) {
       const x = Math.min(b.x0, b.x1);
@@ -60,6 +62,71 @@ export class SelectionOverlay {
       accentStroke(ctx, 1);
       ctx.setLineDash([]);
     }
+  }
+
+  /** Area mode: the marked circle (dashed, with its radius in tiles) and one dot per target of the plan (areaStrike.ts). */
+  private areaCircle(ctx: CanvasRenderingContext2D, state: GameState, cam: Camera, ui: UiState): void {
+    const m = ui.area.mark;
+    if (m.phase === 'idle') return;
+    const w = state.map.width;
+    const c = cam.tileToScreen(m.cx + 0.5, m.cy + 0.5);
+    const r = m.r * cam.zoom;
+    ctx.save();
+    if (r > 0) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = css(ACCENT_FILL_RGB, m.phase === 'preview' ? 0.08 : 0.13);
+      ctx.fill();
+      ctx.setLineDash(m.phase === 'preview' ? [] : [7, 5]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      accentStroke(ctx, 1.75);
+      ctx.setLineDash([]);
+    }
+    // the centre: a small cross
+    ctx.beginPath();
+    ctx.moveTo(c.x - 6, c.y);
+    ctx.lineTo(c.x + 6, c.y);
+    ctx.moveTo(c.x, c.y - 6);
+    ctx.lineTo(c.x, c.y + 6);
+    accentStroke(ctx, 1.5);
+    // the radius in tiles, on a line from the centre to the east edge
+    if (r > 0) {
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x + r, c.y);
+      ctx.setLineDash([3, 3]);
+      accentStroke(ctx, 1, 0.8);
+      ctx.setLineDash([]);
+      const text = `${Math.round(m.r)} tiles${m.clamped ? ' (most)' : ''}`;
+      ctx.font = `600 12px ${MAP_NUM_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const tx = c.x + r / 2;
+      const ty = c.y - 5;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(8,12,20,0.85)';
+      ctx.strokeText(text, tx, ty);
+      ctx.fillStyle = ACCENT_TEXT;
+      ctx.fillText(text, tx, ty);
+    }
+    const plan = ui.area.plan;
+    if (m.phase === 'preview' && plan) {
+      const dot = Math.max(4, Math.min(8, cam.zoom * 0.9));
+      plan.targets.forEach((t, i) => {
+        const p = cam.tileToScreen((t % w) + 0.5, ((t / w) | 0) + 0.5);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, dot + 2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(8,12,20,0.8)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, dot, 0, Math.PI * 2);
+        ctx.fillStyle = i === 0 ? '#ffd24a' : '#ff6b5e';
+        ctx.fill();
+      });
+    }
+    ctx.restore();
   }
 
   /** Selected buildings (the Shift+drag box): a thin rounded outline just outside each marker's plate. */

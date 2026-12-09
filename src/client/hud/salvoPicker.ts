@@ -2,11 +2,12 @@
 // bomb or missile is aimed, and on the strike buttons (right-click cycles). One click then sends that many: bombers
 // from every ready airfield in reach (nearest first), missiles from every loaded silo. Bombs and rockets are
 // remembered (salvoPrefs.ts); atom bombs start at x1 and a salvo of them asks first (input.ts).
-import { nextSalvo, SALVO_SIZES, salvoLabel, saveSalvo, type SalvoKind, type SalvoSize } from '../salvoPrefs';
+import { nextSalvo, SALVO_SIZES, salvoLabel, saveArea, saveSalvo, type SalvoKind, type SalvoSize } from '../salvoPrefs';
 import { salvoKindOf, salvoOf, strikeOfMode, strikeStatus } from '../strikes';
 import type { UiState } from '../uiState';
 import type { GameState, Player } from '../../sim/types';
 import { el, setClass, setText, setVisible, type HudCtx } from './dom';
+import { iconSpan, lineIcon } from './glyph';
 
 const UNIT: Record<SalvoKind, [string, string]> = { bomb: ['bomber', 'bombers'], rocket: ['rocket', 'rockets'], atomBomb: ['atom bomb', 'atom bombs'] };
 
@@ -36,6 +37,7 @@ export class SalvoPicker {
   private kind: SalvoKind | null = null;
   private btns: { n: SalvoSize; b: HTMLButtonElement }[];
   private ready: HTMLElement;
+  private area: HTMLButtonElement;
 
   constructor(private ctx: HudCtx) {
     this.el = el('div', 'salvo hidden');
@@ -59,8 +61,25 @@ export class SalvoPicker {
       box.append(b);
       return { n, b };
     });
+    // Area: mark a circle on the map instead of one tile (areaStrike.ts); only for a salvo bigger than x1
+    this.area = el('button', 'bm-cnt salvo-area');
+    this.area.type = 'button';
+    this.area.dataset.test = 'salvo-area';
+    this.area.setAttribute('aria-pressed', 'false');
+    this.area.append(iconSpan(lineIcon('target', 13, 2)), el('span', 'sa-l', 'Area'));
+    this.area.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.area.blur();
+      if (!this.kind) return;
+      const ui = this.ctx.ui;
+      ui.areaOn = { ...ui.areaOn, [this.kind]: !ui.areaOn[this.kind] };
+      ui.area = { mark: { phase: 'idle' }, plan: null };
+      saveArea(ui.areaOn);
+      this.sync();
+      this.ctx.refreshSoon();
+    });
     this.ready = el('span', 'salvo-n');
-    this.el.append(el('span', 'salvo-l', 'Salvo'), box, this.ready);
+    this.el.append(el('span', 'salvo-l', 'Salvo'), box, this.area, this.ready);
   }
 
   private sync(): void {
@@ -71,6 +90,12 @@ export class SalvoPicker {
       b.setAttribute('aria-checked', String(cur === n));
       b.dataset.tip = salvoTip(this.kind, n);
     }
+    const bigger = cur !== 1;
+    const on = this.ctx.ui.areaOn?.[this.kind] === true;
+    setVisible(this.area, bigger);
+    setClass(this.area, 'on', on && bigger);
+    this.area.setAttribute('aria-pressed', String(on && bigger));
+    this.area.dataset.tip = on ? 'Area is on: mark a circle on the map and the salvo spreads over the best targets in it. Click to aim at one tile instead.' : 'Area: mark a circle on the map and the salvo spreads over the best targets in it, instead of one click per target.';
   }
 
   /** Every frame (cheap): shows for a bomb / missile aim, with how many are ready. */

@@ -18,6 +18,7 @@ import { swatchCss } from './swatch';
 import { formatCount } from '../render/common';
 import { armyOf, barrageRange, BuildTargetCache, maxLevel } from '../simx';
 import { fmtR, ownHitWarning, STRIKES, strikeBody, strikeOfMode, strikeRoleLine, strikeTarget } from '../strikes';
+import { areaActive } from '../areaStrike';
 import { cutsSupplySub, cutsSupplyText, supplyCutAt } from '../supplyText';
 import { barrageRadius } from '../../sim/barrage';
 import { cruiseBody, cruiseTarget } from '../cruise';
@@ -396,7 +397,7 @@ export class MapTooltip {
     const ui = this.ctx.ui;
     const m = ui.mode;
     const id = strikeOfMode(m);
-    if (!id) return;
+    if (!id || areaActive(ui)) return;
     const t = strikeTarget(state, me, ui, m, tile);
     const info = STRIKES[id];
     const pic = `<img src="${iconDataUrl(info.icon, 22)}" width="22" height="22" alt="">`;

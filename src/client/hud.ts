@@ -77,6 +77,8 @@ import { supplyToast } from './supplyText';
 import { cruiseInstruction } from './cruise';
 import { stealthInstruction } from './stealth';
 import { SalvoPicker } from './hud/salvoPicker';
+import { AreaBar } from './hud/areaBar';
+import { areaActive, areaInstruction } from './areaStrike';
 import { StealthAims } from './hud/stealthAims';
 import { antiRadarInstruction } from './antiRadarUi';
 import type { Dispatch, UiState } from './uiState';
@@ -203,6 +205,8 @@ export class Hud {
   private modeChip: HTMLElement;
   /** x1 / x3 / x5 / All while a bomb or missile is aimed (hud/salvoPicker.ts) */
   private salvo!: SalvoPicker;
+  /** Area mode: the marking line and the plan with Confirm / Cancel (hud/areaBar.ts) */
+  private areaBar!: AreaBar;
   private stealthAims!: StealthAims;
   private modeText: HTMLElement;
   /** online: "Paused by <host>" in the middle of the screen (the host also gets Resume) */
@@ -383,8 +387,9 @@ export class Hud {
       } else this.ui.paused = false;
     });
     this.salvo = new SalvoPicker(this.ctx);
+    this.areaBar = new AreaBar(this.ctx, !!hudOpts.online);
     this.stealthAims = new StealthAims(this.ctx);
-    this.modeChip.append(this.modeText, this.salvo.el, this.stealthAims.el, cancel);
+    this.modeChip.append(this.modeText, this.salvo.el, this.stealthAims.el, cancel, this.areaBar.el);
     const top = el('div', 'hud-top');
     top.append(this.spawnBar, this.modeChip, this.toasts.el);
     // phones: the alerts stack with the top-centre messages (between the mode chip and the toasts) instead of under
@@ -889,7 +894,7 @@ export class Hud {
       else if (m.kind === 'boxSelect') chip = 'Upgrade many: drag a box over your buildings on the map.';
       else if (m.kind === 'adminTile') chip = m.label;
       else if (m.kind === 'pillarPick') chip = m.label;
-      else if (m.kind !== 'none') chip = instruction(state, me, m, ui);
+      else if (m.kind !== 'none') chip = areaActive(ui) ? areaInstruction(ui) : instruction(state, me, m, ui);
       else if (ui.selection.length && !this.watching) chip = selectionChipText(state, ui);
       else if (ui.paused && !this.hudOpts.online) chip = 'Paused';
     }
@@ -905,6 +910,7 @@ export class Hud {
     ui.showHeartland = !this.watching && (this.drawer.open === 'army' || this.drawer.open === 'legend');
     setText(this.modeText, chip);
     this.salvo.update(state, me);
+    this.areaBar.update(state, me);
     this.stealthAims.update(state, me);
     // the wide research tree and doctrine picker cover the chip's spot at the top
     setVisible(this.modeChip, chip !== '' && this.drawer.open !== 'research' && this.drawer.open !== 'doctrine');

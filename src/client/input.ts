@@ -12,6 +12,8 @@ import type { Camera } from './camera';
 import { resolveBuild } from './simx';
 import { buildClickAction, effectiveCount } from './hud/buildMenu';
 import { strikeAction, strikeForKey, strikeTarget, type StrikeId } from './strikes';
+import { areaActive, areaKindOf, areaMaxFor } from './areaStrike';
+import { areaStep } from './areaMark';
 import { cruiseClick } from './cruise';
 import { stealthAimClick, stealthClick } from './stealth';
 import { antiRadarClick } from './antiRadarUi';
@@ -182,7 +184,7 @@ export function setupInput(deps: InputDeps): () => void {
 
   // ---- pointer on the map ----
   // box: Shift+drag selects own units (selection.ts); brush: the owner console's paint tool paints while dragging
-  let press: { id: number; button: number; x0: number; y0: number; x: number; y: number; dragging: boolean; done: boolean; box?: boolean; brush?: boolean; turns: number; side: string } | null = null;
+  let press: { id: number; button: number; x0: number; y0: number; x: number; y: number; dragging: boolean; done: boolean; box?: boolean; brush?: boolean; area?: boolean; turns: number; side: string } | null = null;
   let brushTile = -1;
   let brushAt = 0;
   const paint = (tile: number, force: boolean): void => {
@@ -229,12 +231,14 @@ export function setupInput(deps: InputDeps): () => void {
       lastTouch = e.pointerType === 'touch';
       // the box: Shift+drag with a mouse, or any drag (finger too) after Upgrade many in the build menu
       if (e.button === 0 && !closing && ((e.shiftKey && ui.mode.kind === 'none' && e.pointerType !== 'touch') || ui.mode.kind === 'boxSelect')) press.box = true;
+      // Area mode (a salvo marked as a circle): a press-and-drag from the centre marks it; a finished circle lets the map pan
+      if (e.button === 0 && !closing && !press.box && areaActive(ui) && ui.area.mark.phase !== 'preview') press.area = true;
       if (e.button === 0 && !closing && ui.mode.kind === 'adminTile' && ui.mode.brush) {
         press.brush = true;
         press.done = true;
         paint(tileAt(p.x, p.y), true);
       }
-      if (e.pointerType === 'touch' && e.button === 0 && !press.box) {
+      if (e.pointerType === 'touch' && e.button === 0 && !press.box && !press.area) {
         clearTimeout(longTimer);
         const cx = e.clientX;
         const cy = e.clientY;
@@ -276,9 +280,11 @@ export function setupInput(deps: InputDeps): () => void {
       ui.hoverTile = tileAt(p.x, p.y);
       ui.hoverPx = { x: p.x, y: p.y };
       if (letGoOnTurn()) return;
+      if (!press) areaHover(ui.hoverTile);
       if (!press || press.id !== e.pointerId) return;
       if (!press.dragging && Math.hypot(p.x - press.x0, p.y - press.y0) > DRAG_THRESHOLD) press.dragging = true;
-      if (press.brush) paint(ui.hoverTile, false);
+      if (press.area && press.dragging) areaDrag(tileAt(press.x0, press.y0), ui.hoverTile);
+      else if (press.brush) paint(ui.hoverTile, false);
       else if (press.box && press.dragging) ui.selectBox = { x0: press.x0, y0: press.y0, x1: p.x, y1: p.y };
       else if (press.dragging) {
         camera.pan(p.x - press.x, p.y - press.y);
@@ -310,6 +316,12 @@ export function setupInput(deps: InputDeps): () => void {
         ui.buildingSel = s.phase === 'playing' ? boxBuildingSelection(s, s.humanId, ui.buildingSel, a.x, a.y, b.x, b.y) : { ...NO_BUILDING_SEL, levels: ui.buildingSel.levels };
       }
       if (ui.mode.kind === 'boxSelect') ui.mode = { kind: 'none' };
+      return;
+    }
+    // Area mode: the end of a drag marking the circle (a tap goes on to leftClick below)
+    if (pr.area && pr.dragging) {
+      if (!cancelled && areaActive(ui)) areaUp(tileAt(local(e).x, local(e).y), true);
+      else if (ui.area.mark.phase === 'drag') ui.area.mark = { phase: 'idle' };
       return;
     }
     // box mode waits for a drag: a tap does nothing (Cancel on the chip leaves it)
@@ -374,6 +386,27 @@ export function setupInput(deps: InputDeps): () => void {
     { signal: ac.signal, passive: false },
   );
 
+  // ---- Area mode marking (areaMark.ts): the map width and radius clamp come from the live state
+  const areaCtx = (): { w: number; maxR: number } | null => {
+    const s = getState();
+    const kind = areaKindOf(ui.mode);
+    if (!s || !s.humanId || !kind || s.phase !== 'playing') return null;
+    return { w: s.map.width, maxR: areaMaxFor(s, s.humanId, kind) };
+  };
+  const areaHover = (tile: number): void => {
+    if (ui.area?.mark.phase !== 'edge' || !areaActive(ui)) return;
+    const c = areaCtx();
+    if (c) ui.area.mark = areaStep(ui.area.mark, { t: 'hover', tile }, c.w, c.maxR);
+  };
+  const areaDrag = (from: number, to: number): void => {
+    const c = areaCtx();
+    if (c) ui.area.mark = areaStep(ui.area.mark, { t: 'drag', from, to }, c.w, c.maxR);
+  };
+  const areaUp = (tile: number, dragged: boolean): void => {
+    const c = areaCtx();
+    if (c) ui.area.mark = areaStep(ui.area.mark, { t: 'up', tile, dragged }, c.w, c.maxR);
+  };
+
   function leftClick(tile: number, shift: boolean): void {
     const s = getState();
     // the owner console's map picks also work while watching (no nation of one's own)
@@ -409,6 +442,11 @@ export function setupInput(deps: InputDeps): () => void {
       case 'barrage':
       case 'bomb':
       case 'missile': {
+        // Area mode: the tap marks the circle's centre or edge (Confirm sends the salvo, hud/areaBar.ts)
+        if (areaActive(ui)) {
+          areaUp(tile, false);
+          return;
+        }
         // checked first (the same check the cursor preview shows); the launch site is picked here when not chosen
         const t = strikeTarget(s, me, ui, mode, tile);
         const a = strikeAction(mode, tile, t);
