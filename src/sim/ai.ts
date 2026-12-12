@@ -112,6 +112,7 @@ import { hasTech } from './tech';
 import { isArsenalTech, pillarOf } from './arsenal';
 import { arsenalPrice } from './procurement';
 import { aiRecon, aiWarshipVariant } from './variantsAI';
+import { navalVariantsOf } from './variants';
 import { aiFocus, FOCUS_SPEC } from './aifocus';
 import type { FocusPillar } from './aifocus';
 import { aiCommittedArsenal, aiProcureAffordable, aiProcurePick, aiSpecialPick } from './arsenalAI';
@@ -120,7 +121,7 @@ import { aiSpend, aiTechOrder, rejectedBranch } from './aispending';
 import { allyTrustDiscount } from './spending';
 import { techStatus } from './techtree';
 import { aiTankDivisions } from './tanks';
-import { aiHomeIntruders, aiNavy, atWar as navalAtWar, supportingShips } from './naval2';
+import { aiHomeIntruders, aiNavy, aiWarshipPorts, atWar as navalAtWar, supportingShips } from './naval2';
 import { batteriesCovering } from './defense';
 import { aiCruise } from './cruise';
 import { aiStealth } from './stealth';
@@ -2391,8 +2392,21 @@ function naval(ctx: Ctx): void {
     const cap = Math.round(prof.naval * 4 + (ctx.enemies.length ? 1 : 0) + (doctrineActive(state, id) === 'naval' ? 2 : 0) + focusExtra(state, id, 'warships')) + aiHomeFleetExtra(state, id);
     const c = unitCost(state, id, 'warship');
     if (ports.length && ships < cap && p.gold > c.gold * 2 && p.iron >= c.iron && p.oil >= c.oil) {
-      const variant = aiWarshipVariant(state, id); // destroyers, battleships, submarines, carriers (variantsAI.ts)
-      applyAction(state, id, variant ? { type: 'buildWarship', port: pick(state, ports).tile, variant } : { type: 'buildWarship', port: pick(state, ports).tile });
+      let variant = aiWarshipVariant(state, id); // destroyers, battleships, submarines, carriers (variantsAI.ts)
+      let port: number;
+      if (aiAttackLevel(state) >= 1 && aiHomeIntruders(state, id) > 0) {
+        // From Normal up, with an enemy fleet off our Ports: never at a Port the enemy is near (the ship would only
+        // sink there); at a safe Port on the enemy's sea when the new ship lets our ships there match it (on another
+        // sea it never meets the enemy), as a gun ship (destroyer, battleship) rather than a submarine or carrier
+        // when it can; else at any safe Port, and with none, no order (no gold thrown away).
+        const where = aiWarshipPorts(state, id, ports.map((b) => b.tile));
+        port = where.prefer >= 0 ? where.prefer : where.safe.length ? pick(state, where.safe) : -1;
+        if (where.prefer >= 0 && (variant === 'submarine' || variant === 'carrier')) {
+          const can = navalVariantsOf(state, id);
+          variant = can.includes('destroyer') ? 'destroyer' : can.includes('battleship') ? 'battleship' : variant;
+        }
+      } else port = pick(state, ports).tile;
+      if (port >= 0) applyAction(state, id, variant ? { type: 'buildWarship', port, variant } : { type: 'buildWarship', port });
     }
   }
 
