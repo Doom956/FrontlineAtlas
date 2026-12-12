@@ -13,7 +13,10 @@ import { resolveBuild } from './simx';
 import { buildClickAction, effectiveCount } from './hud/buildMenu';
 import { strikeAction, strikeForKey, strikeTarget, type StrikeId } from './strikes';
 import { areaActive, areaKindOf, areaMaxFor } from './areaStrike';
-import { areaStep } from './areaMark';
+import { areaCentre, areaStep } from './areaMark';
+
+/** Area mode: a press this close to the marked centre (screen px, or 1.5 tiles when zoomed in) drags out the radius. */
+const AREA_GRAB_PX = 28;
 import { cruiseClick } from './cruise';
 import { stealthAimClick, stealthClick } from './stealth';
 import { antiRadarClick } from './antiRadarUi';
@@ -231,8 +234,12 @@ export function setupInput(deps: InputDeps): () => void {
       lastTouch = e.pointerType === 'touch';
       // the box: Shift+drag with a mouse, or any drag (finger too) after Upgrade many in the build menu
       if (e.button === 0 && !closing && ((e.shiftKey && ui.mode.kind === 'none' && e.pointerType !== 'touch') || ui.mode.kind === 'boxSelect')) press.box = true;
-      // Area mode (a salvo marked as a circle): a press-and-drag from the centre marks it; a finished circle lets the map pan
-      if (e.button === 0 && !closing && !press.box && areaActive(ui) && ui.area.mark.phase !== 'preview') press.area = true;
+      // Area mode (a salvo marked as a circle): a tap marks the centre and a drag pans the map as usual; once the centre
+      // is down, a press on it that drags out sets the radius (a press anywhere else still pans)
+      if (e.button === 0 && !closing && !press.box && areaActive(ui) && ui.area.mark.phase === 'edge') {
+        const c = camera.tileToScreen(ui.area.mark.cx + 0.5, ui.area.mark.cy + 0.5);
+        if (Math.hypot(p.x - c.x, p.y - c.y) <= Math.max(AREA_GRAB_PX, camera.zoom * 1.5)) press.area = true;
+      }
       if (e.button === 0 && !closing && ui.mode.kind === 'adminTile' && ui.mode.brush) {
         press.brush = true;
         press.done = true;
@@ -283,7 +290,10 @@ export function setupInput(deps: InputDeps): () => void {
       if (!press) areaHover(ui.hoverTile);
       if (!press || press.id !== e.pointerId) return;
       if (!press.dragging && Math.hypot(p.x - press.x0, p.y - press.y0) > DRAG_THRESHOLD) press.dragging = true;
-      if (press.area && press.dragging) areaDrag(tileAt(press.x0, press.y0), ui.hoverTile);
+      if (press.area && press.dragging) {
+        const c = areaCtx();
+        if (c) areaDrag(areaCentre(ui.area.mark, c.w), ui.hoverTile);
+      }
       else if (press.brush) paint(ui.hoverTile, false);
       else if (press.box && press.dragging) ui.selectBox = { x0: press.x0, y0: press.y0, x1: p.x, y1: p.y };
       else if (press.dragging) {
@@ -321,7 +331,7 @@ export function setupInput(deps: InputDeps): () => void {
     // Area mode: the end of a drag marking the circle (a tap goes on to leftClick below)
     if (pr.area && pr.dragging) {
       if (!cancelled && areaActive(ui)) areaUp(tileAt(local(e).x, local(e).y), true);
-      else if (ui.area.mark.phase === 'drag') ui.area.mark = { phase: 'idle' };
+      else if (ui.area.mark.phase === 'drag') ui.area.mark = { ...ui.area.mark, phase: 'edge' };
       return;
     }
     // box mode waits for a drag: a tap does nothing (Cancel on the chip leaves it)

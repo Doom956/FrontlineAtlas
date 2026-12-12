@@ -1,6 +1,7 @@
 // Area mode for salvos: marking the circle on the map (client only, pure). Two ways to mark, both end in `preview`:
-//   - press at the centre and drag outward, release at the edge ('drag'), or
-//   - tap the centre, then tap the edge ('edge' waits for the second tap; the radius follows the pointer).
+//   - tap the centre, then tap the edge ('edge' waits for the second tap; the radius follows the pointer), or
+//   - tap the centre, then press on it and drag outward, release at the edge ('drag').
+// A drag before the centre is down pans the map (input.ts only feeds 'drag' events for a press on the marked centre).
 // A tap on the map in `preview` starts a new circle. The radius is clamped to `maxR` tiles (`clamped` says so).
 
 export type AreaMark =
