@@ -27,7 +27,7 @@ import { FrontLayer } from './render/fronts';
 import { TreatyLines } from './render/treatyLines';
 import { HeartlandLayer } from './render/heartland';
 import { liteWanted, MapGL } from './render/glmap';
-import { autoLevel } from './render/autoQuality';
+import { autoLevel, mapBackingScale } from './render/autoQuality';
 import { getSettings } from './settings/store';
 import { mapStyle } from './render/mapStyle';
 import { Map2D } from './render/map2d';
@@ -645,12 +645,16 @@ export class Renderer {
       this.dpr = dpr;
       this.canvas.width = Math.max(1, Math.round(cw * dpr));
       this.canvas.height = Math.max(1, Math.round(ch * dpr));
-      if (this.glCanvas) {
-        // the light map (software rendering) is drawn at half resolution and stretched: a quarter of the work
-        const k = this.gl?.lite ? LITE_GL_SCALE : 1;
-        this.glCanvas.width = Math.max(1, Math.round(this.canvas.width * k));
-        this.glCanvas.height = Math.max(1, Math.round(this.canvas.height * k));
-      }
+    }
+    if (this.glCanvas) {
+      // the light map (software rendering) is drawn at half resolution and stretched: a quarter of the work; on a
+      // high-resolution screen Map sharpness (and Auto quality) may draw the map's own canvas at fewer pixels per CSS px
+      // (render/autoQuality.ts mapBackingScale); the overlay with the names, units and markers stays at full resolution
+      const k = this.gl?.lite ? LITE_GL_SCALE : mapBackingScale(dpr) / dpr;
+      const gw = Math.max(1, Math.round(this.canvas.width * k));
+      const gh = Math.max(1, Math.round(this.canvas.height * k));
+      if (this.glCanvas.width !== gw) this.glCanvas.width = gw;
+      if (this.glCanvas.height !== gh) this.glCanvas.height = gh;
     }
     // The GL canvas sits right under the overlay canvas (inserted once the overlay is in the page).
     const gc = this.glCanvas;
