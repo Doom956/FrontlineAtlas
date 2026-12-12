@@ -533,6 +533,7 @@ export class DefenseFx {
   /** Steel hedgehogs along the trap bands (from TRAP_ZOOM), from cached chunks (fx/trapChunks.ts). Before the units. */
   drawGround(ctx: CanvasRenderingContext2D, state: GameState, cam: Camera, nowMs: number, me: number, dpr: number): void {
     this.drawnTraps = 0;
+    this.chunks.stats.blits = this.chunks.stats.bakes = 0;
     if (cam.zoom < TRAP_ZOOM) return;
     if (state !== this.trapState) {
       this.trapState = state;

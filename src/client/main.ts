@@ -967,7 +967,7 @@ function autoQualityFrame(cur: Session, now: number, rawDt: number, work: number
 }
 
 /** Rolling frame cost (ms) for the test hook: sim ticks, renderer, HUD. */
-const perf = { sim: 0, render: 0, hud: 0, frames: 0 };
+const perf = { sim: 0, render: 0, hud: 0, frames: 0, simMax: 0, renderMax: 0 };
 
 /** Auto graphics quality (render/autoQuality.ts): the game it is measuring, when it starts to, whether it spoke yet */
 let aqSession: Session | null = null;
@@ -1028,6 +1028,7 @@ function frame(now: number): void {
     }
     const t1 = performance.now();
     perf.sim += t1 - t0;
+    perf.simMax = Math.max(perf.simMax, t1 - t0);
     // A background game that hit a sim error stays paused (static) instead of being regenerated every frame.
     if (!s.human && (s.state.phase === 'over' || s.state.tick > BG_MAX_SECONDS * TICKS_PER_SECOND)) {
       startBackground();
@@ -1049,6 +1050,7 @@ function frame(now: number): void {
           cur.tutorial.frame();
         }
         perf.render += t3 - t2;
+        perf.renderMax = Math.max(perf.renderMax, t3 - t2);
         perf.hud += performance.now() - t3;
         perf.frames++;
         autoQualityFrame(cur, now, rawDt, performance.now() - t0);
@@ -1080,8 +1082,8 @@ declare global {
       /** Runs n ticks synchronously (tests). */
       advance: (n: number) => void;
       toMenu: () => void;
-      /** Average ms per frame spent in the sim, renderer and HUD since the last call (resets the counters). */
-      perf: () => { sim: number; render: number; hud: number; frames: number };
+      /** Average ms per frame spent in the sim, renderer and HUD since the last call, and the slowest frame's sim and render ms (resets the counters). */
+      perf: () => { sim: number; render: number; hud: number; frames: number; simMax: number; renderMax: number };
       /** The renderer's per-frame counters (ms per layer, tiles applied, things drawn). */
       renderStats: () => Renderer['stats'];
       /** hashState of the game shown now (online and offline) */
@@ -1135,8 +1137,8 @@ window.__borderfall = {
   toMenu,
   perf: () => {
     const n = Math.max(1, perf.frames);
-    const out = { sim: perf.sim / n, render: perf.render / n, hud: perf.hud / n, frames: perf.frames };
-    perf.sim = perf.render = perf.hud = perf.frames = 0;
+    const out = { sim: perf.sim / n, render: perf.render / n, hud: perf.hud / n, frames: perf.frames, simMax: perf.simMax, renderMax: perf.renderMax };
+    perf.sim = perf.render = perf.hud = perf.frames = perf.simMax = perf.renderMax = 0;
     return out;
   },
   renderStats: () => ({ ...renderer.stats }),

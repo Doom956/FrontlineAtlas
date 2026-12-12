@@ -49,7 +49,7 @@ import { FighterFx } from './fx/fighters';
 import { DefenseFx } from './fx/defenseFx';
 import { GunAim } from './fx/gunAim';
 import { gameClockMs, TankFire } from './fx/tankFire';
-import { setSpriteState } from './render/pixelSprites';
+import { setSpriteState, spriteStats } from './render/pixelSprites';
 import { hueShift, prankView } from './fx/prankView';
 import { fogFor, type FogView } from './fog/fogView';
 import { mapLook, overlayShade, type MapLook } from './render/seasonView';
@@ -109,6 +109,12 @@ export interface RenderStats {
   flakPuffs?: number;
   trapMarks?: number;
   trapDirt?: number;
+  /** tank trap chunks blitted and redrawn this frame (fx/trapChunks.ts) */
+  trapBlits?: number;
+  trapBakes?: number;
+  /** unit sprites baked into the atlases since the page loaded, and atlas restarts (art/shared/atlas.ts; stats) */
+  spriteBakes?: number;
+  atlasResets?: number;
 }
 
 export class Renderer {
@@ -528,6 +534,10 @@ export class Renderer {
     this.stats.flakPuffs = this.defense.drawnPuffs;
     this.stats.trapMarks = this.defense.drawnTraps;
     this.stats.trapDirt = this.defense.drawnDirt;
+    this.stats.trapBlits = this.defense.chunks.stats.blits;
+    this.stats.trapBakes = this.defense.chunks.stats.bakes;
+    this.stats.spriteBakes = spriteStats.baked;
+    this.stats.atlasResets = spriteStats.resets;
     this.stats.gl = !!this.gl;
     this.stats.glLite = this.gl?.lite ?? false;
     this.stats.glSkipped = this.gl?.skipped ?? 0;
