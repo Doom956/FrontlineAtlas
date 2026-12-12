@@ -66,9 +66,35 @@ export function drawFlakGuns(ctx: Ctx, x: number, y: number, size: number, dpr: 
   ctx.globalAlpha = prev;
 }
 
-/** A steel hedgehog of tank traps centred at (x, y), pattern pixel k CSS px. */
+/** Hedgehog sprites drawn once per (k, dpr): late in a game thousands of trap tiles are on screen every frame. */
+const hedgehogCache = new Map<string, HTMLCanvasElement | OffscreenCanvas | null>();
+
+/** The hedgehog pattern drawn once into a small canvas at device resolution (null where there is no canvas, e.g. tests). */
+export function hedgehogSprite(k: number, dpr: number): HTMLCanvasElement | OffscreenCanvas | null {
+  const key = `${k}:${dpr}`;
+  let c = hedgehogCache.get(key);
+  if (c !== undefined) return c;
+  const side = Math.ceil(5 * k * dpr);
+  c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(side, side) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: side, height: side }) : null;
+  const g = c?.getContext('2d') as Ctx | null | undefined;
+  if (c && g) {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pattern(g, HEDGEHOG, 0, 0, k, false, false);
+  } else c = null;
+  hedgehogCache.set(key, c);
+  return c;
+}
+
+/** A steel hedgehog of tank traps centred at (x, y), pattern pixel k CSS px: one drawImage of the cached sprite. */
 export function drawHedgehog(ctx: Ctx, x: number, y: number, k: number, dpr: number): void {
-  pattern(ctx, HEDGEHOG, snap(x - 2.5 * k, dpr), snap(y - 2.5 * k, dpr), k, false, false);
+  const px = snap(x - 2.5 * k, dpr);
+  const py = snap(y - 2.5 * k, dpr);
+  const sprite = hedgehogSprite(k, dpr);
+  if (!sprite) {
+    pattern(ctx, HEDGEHOG, px, py, k, false, false);
+    return;
+  }
+  ctx.drawImage(sprite, px, py, sprite.width / dpr, sprite.height / dpr);
 }
 
 /**
