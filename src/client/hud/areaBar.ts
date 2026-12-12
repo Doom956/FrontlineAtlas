@@ -171,8 +171,8 @@ export class AreaBar {
       ui.area.plan = null;
       const rr = mark.phase === 'idle' ? 0 : mark.r;
       const r = `${Math.round(rr)} tile${Math.round(rr) === 1 ? '' : 's'}`;
-      if (mark.phase === 'idle') text = `Drag from the centre outward, or tap the centre, then the edge.`;
-      else if (mark.phase === 'edge') text = `Now tap the edge of the circle. Radius ${r}${mark.clamped ? ' (the most)' : ''}.`;
+      if (mark.phase === 'idle') text = `Tap the centre of the circle. Drag to move the map.`;
+      else if (mark.phase === 'edge') text = `Now tap the edge, or drag out from the centre. Radius ${r}${mark.clamped ? ' (the most)' : ''}.`;
       else text = `Radius ${r}${mark.clamped ? ' (the most for a ' + word + ')' : ''}. Release at the edge.`;
     }
     setText(this.text, text);
