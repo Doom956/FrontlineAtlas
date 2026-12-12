@@ -7,7 +7,8 @@
 //   smoke trail   a plane flak wore (Unit.flakWear) trails a thin grey line, longer the more it is worn; one that
 //                 turned home flies home by itself (the sim turns it).
 //   tank traps    small steel hedgehogs on every third trap tile (sim/defense.isTrapTile) in view from TRAP_ZOOM, and a
-//                 dirt burst where a spearhead hits them (the sim's 'trapHit' effect).
+//                 dirt burst where a spearhead hits them (the sim's 'trapHit' effect). The hedgehogs are drawn into
+//                 cached map chunks and blitted (fx/trapChunks.ts): thousands of them on screen late in a game.
 //   batteries     a coastal battery shot (the sim's 'battery' effect): a muzzle flash at the gun, a shell on a high arc,
 //                 then a white splash with an orange hit spark on the ship.
 //   radar         a green ring opening where a tracking radar locks onto a stealth bomber ('radarLock'), and green
@@ -22,8 +23,10 @@ import { flakZonesAt, isTrapTile, trapReach } from '../../sim/defense';
 import { hasTech } from '../../sim/tech';
 import { unitVisibleTo } from '../../sim/techtree';
 import { trenchLevel } from '../../sim/trenches';
-import type { Effect, GameState, Unit } from '../../sim/types';
-import { DIRT, drawFlakPuff, drawHedgehog } from '../art/detailed/flak';
+import { buildingsOf } from '../../sim/buildings';
+import type { Building, Effect, GameState, Unit } from '../../sim/types';
+import { DIRT, drawFlakPuff, drawHedgehog, hedgehogSprite } from '../art/detailed/flak';
+import { TrapChunks, type TrapView } from './trapChunks';
 import type { Camera } from '../camera';
 import type { FogView } from '../fog/fogView';
 import type { UnitPoses } from './pixelFx';
@@ -108,6 +111,12 @@ export class DefenseFx {
   private trapKey = '';
   private trapAt = 0;
   private traps: number[] = [];
+  /** bumped whenever the trap list is recomputed (the chunks compare their lists then) */
+  private trapGen = 0;
+  private trapSeen = new Uint8Array(0);
+  private trapState: GameState | null = null;
+  /** the hedgehogs drawn into cached chunks (fx/trapChunks.ts) */
+  readonly chunks = new TrapChunks();
   /** puffs drawn last frame, hedgehogs drawn (tests, stats) */
   drawnPuffs = 0;
   drawnTraps = 0;
@@ -463,16 +472,29 @@ export class DefenseFx {
     ctx.stroke();
   }
 
-  /** The trap tiles of the nations in view (every third one gets a hedgehog), recomputed now and then. */
-  private trapTiles(state: GameState, cam: Camera, nowMs: number): number[] {
-    const v = cam.visibleTiles(2);
+  /**
+   * The trap tiles in a tile rectangle (every third one gets a hedgehog), in drawing order: fort by fort, row by row.
+   * Recomputed when the buildings or the rectangle change, else at most every TRAP_REFRESH_MS (ownership and trenches
+   * move on). The order of two tiles does not depend on the rectangle, so a bigger one only adds tiles.
+   */
+  private trapTiles(state: GameState, v: { x0: number; y0: number; x1: number; y1: number }, nowMs: number): number[] {
     const key = `${state.buildingsVersion}|${v.x0},${v.y0},${v.x1},${v.y1}`;
     if (key === this.trapKey && nowMs - this.trapAt < TRAP_REFRESH_MS) return this.traps;
     this.trapKey = key;
     this.trapAt = nowMs;
+    this.trapGen++;
     const out: number[] = [];
     const w = state.map.width;
-    const seen = new Set<number>();
+    const owner = state.map.owner;
+    // tiles already claimed by an earlier fort, by index in the rectangle
+    const rw = Math.max(0, v.x1 - v.x0);
+    const rh = Math.max(0, v.y1 - v.y0);
+    if (this.trapSeen.length < rw * rh) this.trapSeen = new Uint8Array(rw * rh);
+    const seen = this.trapSeen;
+    seen.fill(0, 0, rw * rh);
+    // the working forts of each owner as the sim lists them (sim/defense.trapStrength): a tile within reach of one of
+    // these is a trap tile, so a fort in the list needs no per-tile check
+    const live = new Map<number, Set<Building>>();
     for (const b of state.buildings.values()) {
       if (b.type !== 'fort' || b.buildLeft > 0 || b.disabledUntil > state.tick) continue;
       const p = state.players[b.owner];
@@ -484,17 +506,23 @@ export class DefenseFx {
       const x1 = Math.min(v.x1 - 1, Math.ceil(bx + r));
       const y0 = Math.max(v.y0, Math.floor(by - r));
       const y1 = Math.min(v.y1 - 1, Math.ceil(by + r));
+      if (x0 > x1 || y0 > y1) continue;
+      let forts = live.get(b.owner);
+      if (!forts) live.set(b.owner, (forts = new Set(buildingsOf(state, b.owner, 'fort'))));
+      const sure = forts.has(b) && state.buildings.get(b.id) === b;
       for (let y = y0; y <= y1; y++) {
+        const dy2 = (y - by) * (y - by);
+        const row = (y - v.y0) * rw - v.x0;
         for (let x = x0; x <= x1; x++) {
           if ((x + 2 * y) % 3 !== 0) continue;
           const t = y * w + x;
-          if (seen.has(t) || state.map.owner[t] !== b.owner) continue;
+          if (seen[row + x] || owner[t] !== b.owner) continue;
           // dug-in land (full strength): every third tile; undug trap land: every sixth (sparser hedgehogs)
           const dug = trenchLevel(state, t) >= 1;
           if (!dug && (x + 2 * y) % 6 !== 0) continue;
-          if ((x - bx) * (x - bx) + (y - by) * (y - by) > r * r) continue;
-          seen.add(t);
-          if (isTrapTile(state, t, b.owner)) out.push(t);
+          if ((x - bx) * (x - bx) + dy2 > r * r) continue;
+          seen[row + x] = 1;
+          if (sure || isTrapTile(state, t, b.owner)) out.push(t);
         }
       }
     }
@@ -502,20 +530,34 @@ export class DefenseFx {
     return out;
   }
 
-  /** Steel hedgehogs along the trap bands (from TRAP_ZOOM). Before the units. */
+  /** Steel hedgehogs along the trap bands (from TRAP_ZOOM), from cached chunks (fx/trapChunks.ts). Before the units. */
   drawGround(ctx: CanvasRenderingContext2D, state: GameState, cam: Camera, nowMs: number, me: number, dpr: number): void {
     this.drawnTraps = 0;
     if (cam.zoom < TRAP_ZOOM) return;
-    const tiles = this.trapTiles(state, cam, nowMs);
-    if (!tiles.length) return;
-    const w = state.map.width;
-    const f = this.active;
-    const k = cam.zoom >= 9 ? 2 : cam.zoom >= 6 ? 1.5 : 1;
-    for (const t of tiles) {
-      if (f && state.map.owner[t] !== me && !f.visible(t)) continue;
-      const s = cam.tileToScreen((t % w) + 0.5, ((t / w) | 0) + 0.5);
-      drawHedgehog(ctx, s.x, s.y, k, dpr);
-      this.drawnTraps++;
+    if (state !== this.trapState) {
+      this.trapState = state;
+      this.chunks.reset();
+      this.trapKey = '';
     }
+    const k = cam.zoom >= 9 ? 2 : cam.zoom >= 6 ? 1.5 : 1;
+    const view: TrapView = { x: cam.x, y: cam.y, zoom: cam.zoom, viewW: cam.viewW, viewH: cam.viewH, dpr, k };
+    const tiles = this.trapTiles(state, this.chunks.needRect(view, state.map.width, state.map.height), nowMs);
+    if (!tiles.length) return;
+    const f = this.active;
+    const owner = state.map.owner;
+    const shown = f ? (t: number): boolean => owner[t] === me || f.visible(t) : null;
+    const sprite = hedgehogSprite(k, dpr);
+    if (!sprite) {
+      // no canvas (tests, workers): each hedgehog drawn as its pattern
+      const w = state.map.width;
+      for (const t of tiles) {
+        if (shown && !shown(t)) continue;
+        const s = cam.tileToScreen((t % w) + 0.5, ((t / w) | 0) + 0.5);
+        drawHedgehog(ctx, s.x, s.y, k, dpr);
+        this.drawnTraps++;
+      }
+      return;
+    }
+    this.drawnTraps = this.chunks.draw(ctx, tiles, this.trapGen, state.map.width, view, shown, sprite);
   }
 }
