@@ -55,10 +55,8 @@ import { getUnitGroups, setUnitGroups } from './unitGroups';
 import { GameHistory } from './summary/history';
 import { gameSeconds } from '../sim/state';
 import { NAME_MAX_LENGTH } from '../net/protocol';
+import { STEP_MS, TickClock } from './tickClock';
 
-const STEP_MS = 1000 / TICKS_PER_SECOND;
-/** Most ticks run in one frame per x1 of speed; beyond that the game slows down instead of spiralling. */
-const MAX_TICKS_PER_FRAME = 4;
 const MAX_FRAME_MS = 250;
 const TOAST_MS = 3000;
 /** Menu background: a small AI-only game, restarted after this many game seconds or when it ends. */
@@ -678,7 +676,7 @@ function beginSession(state: GameState, settings: GameSettings, opts: { tutorial
   const own = session;
   broadcast.setView(() => (session === own ? view : null));
   if (!tutorial) spLink.start();
-  acc = 0;
+  clock.reset();
   menu.hide();
   app.classList.remove('in-menu');
 }
@@ -917,35 +915,35 @@ function toMenu(): void {
 
 // ------------------------------------------------------------------------------------------------ loop
 
-let acc = 0;
+/** the single-player clock: how many ticks a frame runs (tickClock.ts: a time budget per frame, a hard cap) */
+const clock = new TickClock();
 let last = performance.now();
 
 function runTicks(s: Session, dt: number): void {
   if (s.ui.paused || s.state.phase === 'over') {
-    acc = 0;
+    clock.reset();
     return;
   }
-  acc += dt * s.ui.speed;
-  const max = MAX_TICKS_PER_FRAME * s.ui.speed;
-  let n = 0;
-  while (acc >= STEP_MS && n < max) {
-    try {
-      const t0 = performance.now();
-      tick(s.state);
-      adminPerf.tickMs = adminPerf.tickMs * 0.9 + (performance.now() - t0) * 0.1;
-    } catch (err) {
-      console.error('Simulation error', err);
-      // the save notes it: a load replays the failed tick at the same point and goes on, as the player can here
-      s.recorder?.noteTickError(s.state.tick);
-      s.ui.paused = true;
-      s.ui.toast = { text: 'Simulation error: game paused (see console)', until: performance.now() + 10000 };
-      acc = 0;
-      return;
-    }
-    acc -= STEP_MS;
-    n++;
-  }
-  if (n >= max) acc = Math.min(acc, STEP_MS); // fell behind: drop the backlog
+  clock.run(
+    dt,
+    s.ui.speed,
+    () => {
+      try {
+        const t0 = performance.now();
+        tick(s.state);
+        adminPerf.tickMs = adminPerf.tickMs * 0.9 + (performance.now() - t0) * 0.1;
+        return true;
+      } catch (err) {
+        console.error('Simulation error', err);
+        // the save notes it: a load replays the failed tick at the same point and goes on, as the player can here
+        s.recorder?.noteTickError(s.state.tick);
+        s.ui.paused = true;
+        s.ui.toast = { text: 'Simulation error: game paused (see console)', until: performance.now() + 10000 };
+        return false;
+      }
+    },
+    () => performance.now(),
+  );
 }
 
 /**
