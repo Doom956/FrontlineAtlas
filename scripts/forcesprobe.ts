@@ -20,6 +20,8 @@ const FAR_TILES = 40;
  *  RESPOND_TILES of it answers. */
 const THREAT_TILES = 40;
 const RESPOND_TILES = 40; // a little over gun range (WARSHIP_RANGE 35)
+/** Home waters for the outcome counts (ships sunk near our ports): AI_HOME_HOLD in naval2.ts. */
+const HOME_TILES = 80;
 
 export interface ForceRow {
   id: number;
@@ -62,6 +64,12 @@ export interface ForceRow {
   /** of them: with the hostile ship on the sea of the Port it is near (not across land); answered */
   threatSea?: number;
   answeredSea?: number;
+  /** of them: surface intruders only (no submarines), on the Port's sea; answered by an own surface warship */
+  threatSurf?: number;
+  answeredSurf?: number;
+  /** warships sunk within HOME_TILES of one of our finished ports on their sea: hostile ones (at war with us), ours */
+  homeKills?: number;
+  homeLost?: number;
   /** unanswered threat samples by why (first that applies; see sample()) */
   threatWhy?: Record<string, number>;
   /** threat samples by what the intruder nearest a port is doing (its stance and state) */
@@ -99,7 +107,7 @@ export class ForcesProbe {
       this.rowsBy.set(p.id, {
         id: p.id, personality: p.personality ?? 'balanced', coastal: false, alive: true, ports: 0, portMinute: -1, factories: 0,
         oilWells: 0, mechMinute: -1, navMinute: -1, divBuilt: 0, divSent: 0, divLost: 0, divWar: 0, divActive: 0, divFar: 0, divHold: 0, divNoLand: 0, farWhy: {}, transAtSea: 0, transEscorted: 0,
-        shipsBuilt: 0, shipsEngaged: 0, shipsSunk: 0, shipWar: 0, shipBusy: 0, threatened: 0, answered: 0, threatSea: 0, answeredSea: 0, threatWhy: {}, threatJob: {},
+        shipsBuilt: 0, shipsEngaged: 0, shipsSunk: 0, shipWar: 0, shipBusy: 0, threatened: 0, answered: 0, threatSea: 0, answeredSea: 0, threatSurf: 0, answeredSurf: 0, homeKills: 0, homeLost: 0, threatWhy: {}, threatJob: {},
         landTried: 0, landTriedNeutral: 0, landArrived: 0, landWon: 0, landSunk: 0,
       });
     }
@@ -150,6 +158,7 @@ export class ForcesProbe {
         if (state.players[u.owner]?.alive) r.divLost++;
       } else if (u.type === 'warship') {
         if (state.players[u.owner]?.alive) r.shipsSunk++;
+        this.homeSinking(u);
       } else if (u.type === 'transport' && u.targetOwner > 0) {
         const dx = u.x - (u.target % w);
         const dy = u.y - ((u.target / w) | 0);
@@ -252,6 +261,22 @@ export class ForcesProbe {
             break;
           }
         }
+        let surfThreat = false;
+        let surfAnswer = false;
+        for (const e of state.units) {
+          if (e.type !== 'warship' || e.hp <= 0 || e.owner === r.id || e.variant === 'submarine' || !atWar(state, r.id, e.owner)) continue;
+          const et = Math.round(e.y) * w + Math.round(e.x);
+          if (!portTiles.some((t) => (t % w - e.x) ** 2 + (((t / w) | 0) - e.y) ** 2 <= THREAT_TILES * THREAT_TILES && sameWater(state.map, t, et))) continue;
+          surfThreat = true;
+          if (state.units.some((m) => m.type === 'warship' && m.owner === r.id && m.hp > 0 && m.variant !== 'submarine' && (m.x - e.x) ** 2 + (m.y - e.y) ** 2 <= RESPOND_TILES * RESPOND_TILES)) {
+            surfAnswer = true;
+            break;
+          }
+        }
+        if (surfThreat) {
+          r.threatSurf = (r.threatSurf ?? 0) + 1;
+          if (surfAnswer) r.answeredSurf = (r.answeredSurf ?? 0) + 1;
+        }
         if (seaThreat) {
           r.threatSea = (r.threatSea ?? 0) + 1;
           if (seaAnswer) r.answeredSea = (r.answeredSea ?? 0) + 1;
@@ -267,6 +292,28 @@ export class ForcesProbe {
           }
         }
       }
+    }
+  }
+
+  /** A warship sank: counts for the nations whose home waters it sank in (theirs: a loss; an enemy's: a kill). */
+  private homeSinking(u: Unit): void {
+    const state = this.state;
+    const w = state.map.width;
+    const at = Math.round(u.y) * w + Math.round(u.x);
+    const r2 = HOME_TILES * HOME_TILES;
+    for (const r of this.rowsBy.values()) {
+      if (r.id !== u.owner && !atWar(state, r.id, u.owner)) continue;
+      let near = false;
+      for (const b of buildingsOf(state, r.id, 'port')) {
+        if (b.owner !== r.id || b.buildLeft > 0) continue;
+        if ((b.tile % w - u.x) ** 2 + (((b.tile / w) | 0) - u.y) ** 2 <= r2 && sameWater(state.map, b.tile, at)) {
+          near = true;
+          break;
+        }
+      }
+      if (!near) continue;
+      if (r.id === u.owner) r.homeLost = (r.homeLost ?? 0) + 1;
+      else r.homeKills = (r.homeKills ?? 0) + 1;
     }
   }
 
@@ -382,6 +429,7 @@ export function forcesReport(rows: ForceRow[], games: number): string[] {
   }
   const unans = sum((r) => r.threatened - r.answered);
   out.push(`  Enemy fleet near our ports on their sea (not across land) ${sum((r) => r.threatSea ?? 0)} samples, answered ${pct(sum((r) => r.answeredSea ?? 0), sum((r) => r.threatSea ?? 0))}`);
+  out.push(`  Surface enemy fleet near our ports on their sea ${sum((r) => r.threatSurf ?? 0)} samples, answered by a surface ship ${pct(sum((r) => r.answeredSurf ?? 0), sum((r) => r.threatSurf ?? 0))}; sunk within ${HOME_TILES} tiles of our ports per game: enemy warships ${f1(sum((r) => r.homeKills ?? 0) / g)}, ours ${f1(sum((r) => r.homeLost ?? 0) / g)}`);
   out.push(`  Unanswered enemy fleet samples (${unans}), why: ${Object.entries(tw).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${pct(v, unans)}`).join(', ')}`);
   out.push(`  Intruder nearest our port, doing: ${Object.entries(tj).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `${k} ${pct(v, sum((r) => r.threatened))}`).join(', ')}`);
   const why: Record<string, number> = {};

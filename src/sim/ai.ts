@@ -112,7 +112,7 @@ import { hasTech } from './tech';
 import { isArsenalTech, pillarOf } from './arsenal';
 import { arsenalPrice } from './procurement';
 import { aiRecon, aiWarshipVariant } from './variantsAI';
-import { navalVariantsOf } from './variants';
+import { navalVariantsOf, variantWarshipCost } from './variants';
 import { aiFocus, FOCUS_SPEC } from './aifocus';
 import type { FocusPillar } from './aifocus';
 import { aiCommittedArsenal, aiProcureAffordable, aiProcurePick, aiSpecialPick } from './arsenalAI';
@@ -184,10 +184,10 @@ const AI_LANDING_WATCH = 60;
 export const AI_HOME_FLEET_EXTRA = [0, 1, 3] as const;
 
 /** Warships AI `id` keeps on top of its usual fleet now (naval): enemy surface warships off its ports, up to AI_HOME_FLEET_EXTRA. */
-export function aiHomeFleetExtra(state: GameState, id: number): number {
+export function aiHomeFleetExtra(state: GameState, id: number, intruders?: number): number {
   const level = aiAttackLevel(state);
   if (level < 1) return 0;
-  return Math.min(AI_HOME_FLEET_EXTRA[Math.min(level, 2)], aiHomeIntruders(state, id));
+  return Math.min(AI_HOME_FLEET_EXTRA[Math.min(level, 2)], intruders ?? aiHomeIntruders(state, id));
 }
 
 /** From Normal up: enemy warships off our ports and no Navigation yet: Navigation is researched first (nextTech). */
@@ -2389,21 +2389,25 @@ function naval(ctx: Ctx): void {
     for (const u of state.units) if (u.owner === id && u.type === 'warship') ships++;
     // From Normal up an enemy fleet off our ports raises the fleet we keep (as many more as they have there, up to
     // AI_HOME_FLEET_EXTRA): before, admirals aside, AIs kept 2 or 3 ships and lost them one by one to bigger fleets.
-    const cap = Math.round(prof.naval * 4 + (ctx.enemies.length ? 1 : 0) + (doctrineActive(state, id) === 'naval' ? 2 : 0) + focusExtra(state, id, 'warships')) + aiHomeFleetExtra(state, id);
+    const intruders = aiAttackLevel(state) >= 1 ? aiHomeIntruders(state, id) : 0;
+    const cap = Math.round(prof.naval * 4 + (ctx.enemies.length ? 1 : 0) + (doctrineActive(state, id) === 'naval' ? 2 : 0) + focusExtra(state, id, 'warships')) + aiHomeFleetExtra(state, id, intruders);
     const c = unitCost(state, id, 'warship');
     if (ports.length && ships < cap && p.gold > c.gold * 2 && p.iron >= c.iron && p.oil >= c.oil) {
       let variant = aiWarshipVariant(state, id); // destroyers, battleships, submarines, carriers (variantsAI.ts)
       let port: number;
-      if (aiAttackLevel(state) >= 1 && aiHomeIntruders(state, id) > 0) {
-        // From Normal up, with an enemy fleet off our Ports: never at a Port the enemy is near (the ship would only
-        // sink there); at a safe Port on the enemy's sea when the new ship lets our ships there match it (on another
-        // sea it never meets the enemy), as a gun ship (destroyer, battleship) rather than a submarine or carrier
-        // when it can; else at any safe Port, and with none, no order (no gold thrown away).
+      if (intruders > 0) {
+        // From Normal up, with an enemy fleet off our Ports: never where the enemy near the Port outmatches our ships
+        // there plus the new one (it would only sink there). On the enemy's sea (on another sea it never meets the
+        // enemy): a safe Port, else one where we match it, as a gun ship (destroyer, battleship) rather than a
+        // submarine or carrier when it can pay for one; else any safe Port, else any matched one; with none, no
+        // order (no gold thrown away).
         const where = aiWarshipPorts(state, id, ports.map((b) => b.tile));
-        port = where.prefer >= 0 ? where.prefer : where.safe.length ? pick(state, where.safe) : -1;
+        port = where.prefer >= 0 ? where.prefer : where.safe.length ? pick(state, where.safe) : where.matched.length ? pick(state, where.matched) : -1;
         if (where.prefer >= 0 && (variant === 'submarine' || variant === 'carrier')) {
           const can = navalVariantsOf(state, id);
-          variant = can.includes('destroyer') ? 'destroyer' : can.includes('battleship') ? 'battleship' : variant;
+          const gun = can.includes('destroyer') ? 'destroyer' : can.includes('battleship') ? 'battleship' : undefined;
+          const gc = gun ? variantWarshipCost(c, gun) : null;
+          if (gun && gc && p.gold >= gc.gold && p.iron >= gc.iron && p.oil >= gc.oil) variant = gun; // else the ship it planned
         }
       } else port = pick(state, ports).tile;
       if (port >= 0) applyAction(state, id, variant ? { type: 'buildWarship', port, variant } : { type: 'buildWarship', port });

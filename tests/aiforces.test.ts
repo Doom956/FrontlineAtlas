@@ -513,6 +513,11 @@ describe('AI fleets meet enemy warships off their ports', () => {
       if (joinedAt < 0 && warshipStance(near) === 'hunt') {
         joinedAt = Math.sqrt(d2xy(far.x, far.y, 676, 28));
         expect(warshipStance(far)).toBe('hunt'); // both together
+        // Each goes for the enemy fleet (not whatever 'hunt' ranks first elsewhere on the sea).
+        for (const u of [near, far]) {
+          expect(u.state).toBe(2);
+          expect(foes.map((f) => f.id)).toContain(u.chase);
+        }
       }
     });
     // The near ship joins only once the far one is within NAVY_HUNT_DETECT of the intruder.
@@ -646,30 +651,179 @@ describe('AI fleets meet enemy warships off their ports', () => {
     expect(run(e.s, e.first)).toBeDefined();
   });
 
-  it('a scratched defender at its Port fights on while the enemy is off it (Normal up); badly damaged, or on Easy, it mends', () => {
-    for (const [d, hp] of [['normal', 2], ['normal', 1.2], ['easy', 2]] as [Difficulty, number][]) {
+  it('a scratched defender at its Port guards it when our ships there match the enemy (Normal up), on auto; outnumbered, badly damaged, or on Easy, it mends', () => {
+    const cases: [Difficulty, number, number, boolean][] = [
+      // difficulty, its hp, whole friends at the Port, intruders
+      ['normal', 2, 1, true],
+      ['normal', 2, 0, false], // 2 hp alone against a whole ship: outmatched, it stays and mends
+      ['normal', 1.2, 1, false], // under half its hp: it mends (watched until it has half its hp again)
+      ['easy', 2, 1, false],
+    ];
+    for (const [d, hp, friends, fights] of cases) {
       const s = wideSeaGame(d);
       const mine = wship(s, 2, 686, 21); // at the Port
       mine.hp = hp;
       mine.stance = 'hunt';
+      for (let k = 0; k < friends; k++) wship(s, 2, 684, 22).stance = 'bombard';
       const foe = wship(s, 1, 648, 30); // 34 tiles off the Port (home waters), 39 from our ship (out of gun range)
       foe.stance = 'escort'; // nothing to escort: it stays about there
       let chased = false;
-      for (let k = 0; k < 300 && !chased; k++) {
+      let roles = 0;
+      // While it is damaged (whole again, it is a whole ship on its job: not this test; under half its hp, until it
+      // has mended to half).
+      const until = hp < 1.5 ? 1.5 : 3;
+      for (let k = 0; k < 300 && !chased && mine.hp < until - 1e-9; k++) {
         if (k % 30 === 0) {
           s.warMemory = [1, 2, s.tick + 600];
           clearNavyCache(s);
           asAI(s, () => aiNavy(s, 2, (a) => applyAction(s, 2, a)));
+          if (warshipStance(mine) !== 'auto') roles++;
         }
         tick(s);
         if (mine.state === 2 && mine.chase === foe.id) chased = true;
       }
-      // Normal with two thirds of its hp: it stays on 'hunt' and goes after the intruder. Under half its hp (or on
-      // Easy) it is sent to mend at the Port ('auto') and doesn't chase.
-      const fights = d !== 'easy' && hp >= 1.5;
-      expect(chased).toBe(fights);
-      if (!fights) expect(warshipStance(mine)).toBe('auto');
+      expect(chased, `${d} ${hp} hp, ${friends} friends`).toBe(fights);
+      // Either way it is on 'auto' (mending, or guarding with its leash near the Port), never sent off to a role.
+      expect(warshipStance(mine)).toBe('auto');
+      expect(roles).toBe(0);
     }
+  });
+
+  it('a scratched defender at its Port facing a bigger fleet keeps mending there over decisions (Normal and Hard)', () => {
+    for (const d of ['normal', 'hard'] as Difficulty[]) {
+      const s = wideSeaGame(d);
+      const mine = wship(s, 2, 686, 21);
+      mine.hp = 2;
+      const foes = [wship(s, 1, 648, 30), wship(s, 1, 645, 33), wship(s, 1, 650, 34)];
+      for (const f of foes) f.stance = 'escort';
+      // While damaged (0.1 hp a second at the Port: 9 s to 2.9 hp) it stays there, no chase. (Whole again, it is a
+      // whole ship on its role: not this test.)
+      decideFor(s, 9, () => {
+        expect(mine.state).not.toBe(2);
+        expect(warshipStance(mine)).toBe('auto');
+        expect(d2xy(mine.x, mine.y, 680, 19)).toBeLessThanOrEqual(10 * 10);
+      });
+      expect(mine.hp).toBeGreaterThan(2.5);
+    }
+  });
+
+  it('gathering ships go back to their roles once the intruder is gone (sunk or sailed off), and hold through it bobbing at the edge of home waters', () => {
+    // Sunk: the next decision gives the gathering ship its role again.
+    const s = wideSeaGame('normal');
+    const far = wship(s, 2, 330, 45);
+    far.stance = 'bombard';
+    const foe = wship(s, 1, 676, 28);
+    foe.stance = 'hold';
+    asAI(s, () => aiNavy(s, 2, (a) => applyAction(s, 2, a)));
+    expect(warshipStance(far)).toBe('hold');
+    foe.hp = 0;
+    decideFor(s, 6);
+    expect(warshipStance(far)).not.toBe('hold');
+    // Sailed off (beyond AI_HOME_HOLD of the Port): the same.
+    const s2 = wideSeaGame('normal');
+    const far2 = wship(s2, 2, 330, 45);
+    far2.stance = 'bombard';
+    const foe2 = wship(s2, 1, 676, 28);
+    foe2.stance = 'hold';
+    asAI(s2, () => aiNavy(s2, 2, (a) => applyAction(s2, 2, a)));
+    expect(warshipStance(far2)).toBe('hold');
+    foe2.x = 560;
+    foe2.y = 50;
+    foe2.path = [];
+    foe2.cargo = at(s2, 560, 50);
+    clearNavyCache(s2);
+    asAI(s2, () => aiNavy(s2, 2, (a) => applyAction(s2, 2, a)));
+    expect(warshipStance(far2)).not.toBe('hold');
+    // Bobbing between 30 and about 60 tiles off the Port: the gathering ship stays on it (no flip-flop, no re-route).
+    const s3 = wideSeaGame('normal');
+    const far3 = wship(s3, 2, 330, 45);
+    far3.stance = 'bombard';
+    const foe3 = wship(s3, 1, 676, 28);
+    foe3.stance = 'hold';
+    let flips = 0;
+    let last = '';
+    let k = 0;
+    let hunted = false;
+    decideFor(s3, 45, () => {
+      if (foe3.hp <= 0) return; // sunk: back to its role (above)
+      const out = k++ % 2 === 1;
+      foe3.x = out ? 630 : 676;
+      foe3.y = out ? 50 : 28;
+      foe3.path = [];
+      foe3.cargo = at(s3, foe3.x, foe3.y);
+      const st = warshipStance(far3);
+      if (hunted) return; // in the fight: mending when damaged is the fight's business
+      if (last && st !== last && !(last === 'hold' && st === 'hunt')) flips++;
+      if (st === 'hunt') hunted = true;
+      last = st;
+    });
+    expect(flips).toBe(0);
+    expect(hunted).toBe(true);
+  });
+
+  it('Hard: a ship at the far end of the sea (beyond Normal recall) gathers and then hunts the intruder, over decisions', () => {
+    const s = wideSeaGame('hard');
+    const home = wship(s, 2, 60, 45);
+    expect(d2xy(home.x, home.y, 676, 28)).toBeGreaterThan(AI_HOME_RECALL[1] * AI_HOME_RECALL[1]);
+    home.stance = 'bombard';
+    const foe = wship(s, 1, 676, 28);
+    foe.stance = 'hold';
+    let hunting = false;
+    let reached = false;
+    decideFor(s, 150, () => {
+      if (foe.hp <= 0) return;
+      if (warshipStance(home) === 'hunt') hunting = true;
+      if (d2xy(home.x, home.y, foe.x, foe.y) <= 40 * 40) reached = true;
+    });
+    expect(hunting).toBe(true);
+    expect(reached || foe.hp <= 0).toBe(true);
+  });
+
+  it('new warships: an enemy ship across land nearer the threatened Port does not pick the build Port; a far friend does not make up for a stronger fleet', () => {
+    // 400 x 80: land y 20..39 (AI 2 x 200..399), seas north (y 0..19) and south (y 40..79).
+    const game = (seed = 7): GameState => {
+      const s = makeFlatGame(400, 80, 2, { seed });
+      for (let x = 0; x < 400; x++) {
+        for (let y = 0; y < 20; y++) s.map.terrain[at(s, x, y)] = Terrain.DeepWater;
+        for (let y = 40; y < 80; y++) s.map.terrain[at(s, x, y)] = Terrain.DeepWater;
+      }
+      computeCoastAndLand(s.map);
+      claimRect(s, 1, 0, 20, 199, 39);
+      claimRect(s, 2, 200, 20, 399, 39);
+      setup(s, 'normal');
+      for (const p of s.players) if (p.id) p.techs.push('navigation');
+      addBuilding(s, 'port', 1, at(s, 20, 39));
+      asAI(s, () => applyAction(s, 1, { type: 'attack', tile: at(s, 200, 25), troops: { infantry: 20000, armor: 0, artillery: 0 } }));
+      return s;
+    };
+    // Ports: (250, 39) south, threatened; (380, 39) south, safe; (300, 20) north. Enemy ships 31 tiles off the south
+    // Port on its sea, and 24 tiles off it across the land strip.
+    const s = game();
+    const south = at(s, 250, 39);
+    const safe = at(s, 380, 39);
+    const north = at(s, 300, 20);
+    for (const t of [south, safe, north]) addBuilding(s, 'port', 2, t);
+    spawnWarshipAt(s, 1, at(s, 20, 39), at(s, 250, 70)).stance = 'hold';
+    spawnWarshipAt(s, 1, at(s, 20, 39), at(s, 250, 15)).stance = 'hold';
+    expect(aiHomeIntruders(s, 2)).toBe(1);
+    expect(aiWarshipPorts(s, 2, [south, safe, north]).prefer).toBe(safe);
+    // The only Port on that sea, two intruders off it, our one other ship there 150 tiles away: no ship under their guns.
+    const t = game();
+    const a = at(t, 220, 39);
+    const n = at(t, 250, 20);
+    addBuilding(t, 'port', 2, a);
+    addBuilding(t, 'port', 2, n);
+    for (let k = 0; k < 2; k++) spawnWarshipAt(t, 1, at(t, 20, 39), at(t, 224 + 3 * k, 50)).stance = 'hold';
+    const friend = spawnWarshipAt(t, 2, a, at(t, 370, 60));
+    friend.stance = 'bombard';
+    const where = aiWarshipPorts(t, 2, [a, n]);
+    expect(where.prefer).toBe(-1);
+    expect(where.matched).toEqual([n]);
+    // With that friend at the Port instead (it fights at once) the new ship makes it even: built there.
+    friend.x = 222;
+    friend.y = 42;
+    friend.path = [];
+    expect(aiWarshipPorts(t, 2, [a, n]).prefer).toBe(a);
   });
 
   it('stays deterministic', () => {
