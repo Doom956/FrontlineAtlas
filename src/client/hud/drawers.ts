@@ -608,7 +608,7 @@ export class LegendPage implements DrawerPage {
 
   constructor(private ctx?: HudCtx) {
     const r = this.root;
-    r.append(el('p', 'note', 'What you see on the map and what it does. Hover any tile for the same in short.'));
+    r.append(el('p', 'note', 'What you see on the map and what it does.'));
     if (ctx) {
       // the two map overlays, each a labelled switch (they had only keys before)
       r.append(sectionTitle('Overlays'));

@@ -73,7 +73,7 @@ import type { RadialSpec } from './radial';
 import { addFloater } from './uiState';
 import { allyEventKind, coalitionLeader } from './allies';
 import { swatchCss } from './hud/swatch';
-import { instruction, strikeToastText, type StrikeId } from './strikes';
+import { foldSalvo, instruction, strikeToastText, type SalvoFold, type StrikeId } from './strikes';
 import { supplyToast } from './supplyText';
 import { cruiseInstruction } from './cruise';
 import { stealthInstruction } from './stealth';
@@ -171,6 +171,8 @@ export class Hud {
   /** in-game guide (guide/guide.ts): opening steps and tips; none in Tutorial mode chapters */
   private guide: GuideController | null = null;
   private toasts: Toasts;
+  /** running total of the salvo being reported (bombers and rockets each write their own event) */
+  private salvoFold: SalvoFold | null = null;
   private tooltip: MapTooltip;
   private unitCard: UnitCard;
   /** stance / mode bar while warships or tank divisions are selected (hud/ordersBar.ts) */
@@ -307,6 +309,7 @@ export class Hud {
       hasAudio: () => !!this.audio,
       pauseMode: () => (hudOpts.online ? hudOpts.pause?.().mode ?? 'none' : 'local'),
       alertsUnread: () => this.alertFeed.unread,
+      tutorial: () => this.tutorialGame,
     });
 
     this.drawer = new Drawer(this.ctx);
@@ -1116,6 +1119,9 @@ export class Hud {
       return;
     }
     // strikes: a warning when they hit us, a short report for our own (and planes shot down either way)
+    const folded = foldSalvo(this.salvoFold, e, me);
+    this.salvoFold = folded.fold;
+    e = folded.event;
     const strike = strikeToastText(e, me);
     if (strike) {
       // one toast per strike type and other side: the report replaces the launch note instead of stacking up
