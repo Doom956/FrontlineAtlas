@@ -22,6 +22,7 @@ import {
   PARADROP_COOLDOWN,
   PARADROP_MIN_TROOPS,
   ROCKET_RADIUS,
+  TICKS_PER_SECOND,
   UNITS,
 } from '../sim/config';
 import { areAllied } from '../sim/diplomacy';
@@ -763,6 +764,53 @@ export function barrageReach(state: GameState, playerId: number, range: number):
 }
 
 // ------------------------------------------------------------------------------------------------ toasts
+
+/** A salvo's running total: each bomber or rocket writes its own report event, the toast shows them as one. */
+export interface SalvoFold {
+  key: string;
+  tick: number;
+  destroyed: number;
+  damaged: number;
+  killed: number;
+  gold: number;
+}
+
+/** Reports of one salvo arrive within this many ticks of each other (bombers fly in together; rockets land a tick or two apart). */
+const SALVO_FOLD_TICKS = 6 * TICKS_PER_SECOND;
+
+/**
+ * Our own bombing and rocket reports, added up: "Bombing run on Ashkara: 1 building destroyed, 2 damaged, 125 troops killed"
+ * is the whole salvo, not the last bomber (which often finds the buildings already gone). Reports of the same kind against
+ * the same nation within SALVO_FOLD_TICKS join the running total in `prev`. Returns the event to toast (the message summed)
+ * and the new total; any other event comes back unchanged with the total kept.
+ */
+export function foldSalvo(prev: SalvoFold | null, e: GameEvent, me: Player): { event: GameEvent; fold: SalvoFold | null } {
+  const bomb = e.kind === 'bombing' && e.message.startsWith(`${me.name} bombed `);
+  const rocket = e.kind === 'missile' && e.message.startsWith(`Rocket strike by ${me.name}: `);
+  if (!bomb && !rocket) return { event: e, fold: prev };
+  const num = (re: RegExp): number => {
+    const m = re.exec(e.message);
+    return m ? Number(m[1]) : 0;
+  };
+  const key = `${e.kind}:${e.players.filter((id) => id !== me.id).join(',')}`;
+  const same = prev && prev.key === key && e.tick - prev.tick >= 0 && e.tick - prev.tick <= SALVO_FOLD_TICKS;
+  const fold: SalvoFold = {
+    key,
+    tick: e.tick,
+    destroyed: (same ? prev.destroyed : 0) + num(/(\d+) buildings? destroyed/),
+    damaged: (same ? prev.damaged : 0) + num(/(\d+) (?:buildings? )?damaged/),
+    killed: (same ? prev.killed : 0) + num(/(\d+) troops killed/),
+    gold: (same ? prev.gold : 0) + num(/(\d+) gold burnt/),
+  };
+  if (!same) return { event: e, fold };
+  const colon = e.message.indexOf(': ');
+  const tail = /troops killed(?:, \d+ gold burnt)?(.*)$/.exec(e.message)?.[1] ?? '';
+  const k = (n: number): string => `${n} building${n === 1 ? '' : 's'}`;
+  const bld = !fold.damaged ? `${k(fold.destroyed)} destroyed` : fold.destroyed ? `${k(fold.destroyed)} destroyed, ${fold.damaged} damaged` : `${k(fold.damaged)} damaged`;
+  const message = `${e.message.slice(0, colon)}: ${bld}, ${fold.killed} troops killed${fold.gold >= 1 ? `, ${fold.gold} gold burnt` : ''}${tail}`;
+  return { event: { ...e, message }, fold };
+}
+
 
 /**
  * Toast text for strike events: our own read as a short report ("Barrage on Ardania: 1.2k troops lost, a fort or

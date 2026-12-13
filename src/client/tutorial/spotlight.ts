@@ -65,6 +65,9 @@ export class Spotlight {
     // a wide element at the top or bottom edge reads better with a vertical arrow
     if (w > vw * 0.4) dir = dy > 0 ? 'down' : 'up';
     let { ax, ay } = beside(x, y, w, hgt, dir);
+    // a side that would cover text or another button of the same panel (a line of words, the Cancel next to Send offer) is passed over
+    const clear = this.clearSide(t, x, y, w, hgt, dir, host);
+    if (clear) ({ ax, ay, dir } = clear);
     // outside the panel that holds the element (the command bar, a drawer, the build menu), so it hides nothing there
     // (only when that stays close: in a big drawer the arrow would end up far from the element, pointing at another one)
     const panel = t.closest<HTMLElement>(PANELS);
@@ -82,6 +85,45 @@ export class Spotlight {
       }
     }
     this.placeArrow(ax, ay, dir, vw, vh);
+  }
+
+  /**
+   * The side of the element where the arrow covers no text and no other control of its panel: the preferred side first,
+   * then the ones across, then the opposite. null = the preferred side is already clear (or none is: it stays).
+   */
+  private clearSide(t: HTMLElement, x: number, y: number, w: number, h: number, dir: ArrowDir, host: DOMRect): { ax: number; ay: number; dir: ArrowDir } | null {
+    const scope = t.closest<HTMLElement>(PANELS) ?? t.parentElement;
+    if (!scope) return null;
+    const boxes: DOMRect[] = [];
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let n = walker.nextNode(), k = 0; n && k < 400; n = walker.nextNode(), k++) {
+      const parent = n.parentElement;
+      if (!parent || !n.nodeValue?.trim() || t.contains(parent) || parent.closest('[hidden], .hidden')) continue;
+      range.selectNodeContents(n);
+      const r = range.getBoundingClientRect();
+      if (r.width && r.height) boxes.push(r);
+    }
+    for (const c of scope.querySelectorAll<HTMLElement>('button, input, select, [role="button"]')) {
+      if (c === t || t.contains(c) || c.contains(t)) continue;
+      const r = c.getBoundingClientRect();
+      if (r.width && r.height) boxes.push(r);
+    }
+    const hits = (ax: number, ay: number): boolean => {
+      const l = ax + host.left - 2;
+      const tp = ay + host.top - 2;
+      return boxes.some((r) => r.left < l + A + 4 && r.right > l && r.top < tp + A + 4 && r.bottom > tp);
+    };
+    const order: Record<ArrowDir, ArrowDir[]> = { left: ['left', 'up', 'down', 'right'], right: ['right', 'up', 'down', 'left'], up: ['up', 'left', 'right', 'down'], down: ['down', 'left', 'right', 'up'] };
+    const vw = host.width || window.innerWidth;
+    const vh = host.height || window.innerHeight;
+    for (const d of order[dir]) {
+      const p = beside(x, y, w, h, d);
+      const ax = Math.max(EDGE, Math.min(vw - A - EDGE, p.ax));
+      const ay = Math.max(EDGE, Math.min(vh - A - EDGE, p.ay));
+      if (!hits(ax, ay)) return d === dir ? null : { ax, ay, dir: d };
+    }
+    return null;
   }
 
   /**

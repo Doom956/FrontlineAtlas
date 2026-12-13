@@ -35,6 +35,13 @@ export interface ClusterHooks {
   pauseMode(): 'local' | 'host' | 'guest' | 'none';
   /** alerts not seen in the Alerts drawer yet (the bell's badge) */
   alertsUnread(): number;
+  /** a tutorial chapter: its own arrow says what to press, so no idle-research nudge */
+  tutorial?(): boolean;
+}
+
+/** The Research button pulses when nothing is being researched for a while (never in a tutorial chapter: the lesson points at what to press). */
+export function researchIdle(s: GameState, me: Player, tutorial: boolean): boolean {
+  return !tutorial && s.phase === 'playing' && !me.researching && !me.auto.research && gameSeconds(s) > 60;
 }
 
 export class Cluster {
@@ -188,7 +195,7 @@ export class Cluster {
         prog.style.width = '0%';
         setTip(rb, me.auto.research ? 'Research\nAuto research is on' : 'Research\nNothing is being researched');
       }
-      setClass(rb, 'idle', s.phase === 'playing' && !me.researching && !me.auto.research && gameSeconds(s) > 60);
+      setClass(rb, 'idle', researchIdle(s, me, !!hooks.tutorial?.()));
       // doctrine button
       const ds = doctrineStatus(s, me);
       setClass(docB, 'hidden', ds.phase === 'locked');
