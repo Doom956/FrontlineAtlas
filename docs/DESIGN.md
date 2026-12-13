@@ -1287,12 +1287,27 @@ refit at a Factory. From Normal up (`AI_ATTACK_LEVEL`; Easy keeps the old habits
   hiding and dive away from destroyers, destroyers escort landings and sweep for submarines, the nearest free ship
   covers a landing on a nation;
 - home waters (`aiHomeDefence`, naval2.ts): enemy surface warships within `AI_HOME_WATERS` (40) tiles of one of our
-  finished Ports are met by our free surface warships within `NAVY_HUNT_DETECT` tiles of them on that sea (not
+  finished Ports, on that Port's sea (a ship across land is no threat), are met by our free surface warships on that
+  sea within `AI_HOME_RECALL` tiles of them (Normal 480, about a minute of sailing; Hard up the whole sea; never
   carriers), nearest first until their strength (hp x damage against warships) matches the enemy's there, one ship
-  more from Hard up, on 'hunt' (it finds and chases them by itself). Ships already hunting there keep the job through
-  the fight. When the ships near enough are weaker than the enemy, none go. While such a fleet is there the AI keeps up
-  to 1 (Normal) or 3 (Hard up) more warships than its usual fleet (`AI_HOME_FLEET_EXTRA`) and, without Navigation,
-  researches it first (`aiHomeIntruders`);
+  more from Hard up. When the ships in recall are weaker than the enemy, none go. The fleet gathers before the fight:
+  picked ships further than `NAVY_HUNT_DETECT` sail on 'hold' to a point 140 tiles short of the nearest enemy ship
+  (out of reach of its guns and of a 'hold' chase), and the near ones keep their jobs until the picked ships within
+  `NAVY_HUNT_DETECT` match the enemy; then they all go 'hunt', each chasing the enemy ship there nearest it (not a
+  transport elsewhere on the sea), so ships don't arrive one by one into a stronger fleet. While ships gather, an enemy
+  up to 80 tiles from a Port still counts (no flip-flop at the edge of home waters). Ships hunting there keep the job
+  through the fight, and 'hunt' or 'auto' ships chasing an enemy warship within 80 tiles of a Port keep chasing. A
+  damaged ship at its Port with at least half its hp guards it: it stays on 'auto' at the Port (mending) and chases an
+  enemy surface warship within 50 tiles on its sea only when our ships there, it included, match that enemy's
+  strength; outnumbered it keeps mending. A Port blockaded by ships it can't see (submarines) gets the nearest free
+  destroyer on its sea on 'auto' (its sonar sweep finds them).
+  While such a fleet is there the AI keeps up to 1 (Normal) or 3 (Hard up) more warships than its usual fleet
+  (`AI_HOME_FLEET_EXTRA`) and, without Navigation, researches it first (`aiHomeIntruders`). New warships are ordered
+  where they can't be chased down by a stronger fleet (`aiWarshipPorts`): per Port, the enemy surface warships within
+  105 tiles on its sea against our surface ships within 50 tiles of it plus the new one (ships further away can't
+  join in time). On the enemy fleet's sea a Port with no enemy that near, else one where we match them; else any such
+  Port on another sea; with none, no order. On the enemy's sea a destroyer or battleship rather than a submarine or
+  carrier when it can pay for one. Easy keeps the old behaviour (none of this);
 - route floods for every division: when an AI drive's quick route search gives up, a flood of its land finds the
   route. At most one flood a tick, on one tick in 5, and the allowed phase moves on every think period (2 s), so every
   division gets its turn (`floodTick`). The old fixed every-fifth-tick gate met only divisions whose id is a multiple of

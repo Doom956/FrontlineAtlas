@@ -152,7 +152,9 @@ export type { GameMode };
 // 25: seasons in the sim (seasons.ts).
 // 26: submarines fire cruise missiles with Naval Mastery (Unit.revealedUntil); faster state hash, same values.
 // 27: smarter AI tanks and warships (armor2.ts, naval2.ts, tanks.ts, ai.ts); same state, different AI moves.
-export const PROTOCOL_VERSION = 27;
+// 28: smarter AI coast defence (naval2.ts, ai.ts): fleets gather to meet enemy warships off their ports, new warships
+// at safe ports on that sea; same state, different AI moves.
+export const PROTOCOL_VERSION = 28;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;
 /** Longest chat message (characters, after cleaning). */
