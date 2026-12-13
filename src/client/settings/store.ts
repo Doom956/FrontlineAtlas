@@ -24,6 +24,11 @@ export const LEGACY_FX_KEY = 'borderfall.fx.v1';
 
 /** Graphics quality: Auto picks the light map only without a graphics card (render/glmap.ts softwareRenderer). */
 export type Quality = 'auto' | 'high' | 'low';
+/**
+ * Map sharpness on high-resolution screens (render/autoQuality.ts mapBackingScale): full draws the map at every screen
+ * pixel, fast at one pixel per CSS px, auto starts full and steps down with Auto quality. Text and buttons stay sharp.
+ */
+export type MapSharpness = 'auto' | 'full' | 'fast';
 /** Reduce motion: follow the device's setting, or always on, or always off. */
 export type ReduceMotion = 'device' | 'on' | 'off';
 
@@ -43,6 +48,7 @@ export interface Settings {
   effects: boolean;
   reduceMotion: ReduceMotion;
   quality: Quality;
+  mapSharpness: MapSharpness;
   /** day and night on the map (look only, client/dayNight.ts): off keeps it noon; seasons always show */
   dayNight: boolean;
   /** new-player pass off: every control from the first second (hud/newPlayer.ts); turns on by itself after PASS_GAMES finished games */
@@ -65,6 +71,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   effects: true,
   reduceMotion: 'device',
   quality: 'auto',
+  mapSharpness: 'auto',
   dayNight: true,
   showAllControls: false,
   gamesFinished: 0,
@@ -73,7 +80,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 export type SettingKey = keyof Settings;
 /** What each section's "Reset to defaults" puts back. */
 export const SOUND_KEYS: readonly SettingKey[] = ['master', 'sfx', 'music', 'muted'];
-export const DISPLAY_KEYS: readonly SettingKey[] = ['reduceMotion', 'quality', 'dayNight'];
+export const DISPLAY_KEYS: readonly SettingKey[] = ['reduceMotion', 'quality', 'mapSharpness', 'dayNight'];
 /** Gameplay's "Reset to defaults" puts back the switch (not the games counter: that is history). */
 export const GAMEPLAY_KEYS: readonly SettingKey[] = ['showAllControls'];
 /** The looks with no control in Settings: the defaults at every load, never saved (see the top of this file). */
@@ -81,6 +88,7 @@ export const LOOK_KEYS: readonly SettingKey[] = ['mapStyle', 'art', 'motion', 'e
 
 const MAP_STYLE_WORDS: readonly MapStyle[] = ['today', 'pixel', 'muted', 'ground'];
 const QUALITIES: readonly Quality[] = ['auto', 'high', 'low'];
+const SHARPNESS: readonly MapSharpness[] = ['auto', 'full', 'fast'];
 const REDUCE: readonly ReduceMotion[] = ['device', 'on', 'off'];
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -109,6 +117,7 @@ export function parseSettings(o: unknown): Settings {
     effects: typeof r.effects === 'boolean' ? r.effects : d.effects,
     reduceMotion: oneOf(REDUCE, r.reduceMotion, d.reduceMotion),
     quality: oneOf(QUALITIES, r.quality, d.quality),
+    mapSharpness: oneOf(SHARPNESS, r.mapSharpness, d.mapSharpness),
     dayNight: typeof r.dayNight === 'boolean' ? r.dayNight : d.dayNight,
     showAllControls: typeof r.showAllControls === 'boolean' ? r.showAllControls : d.showAllControls,
     gamesFinished: typeof r.gamesFinished === 'number' && Number.isFinite(r.gamesFinished) ? Math.max(0, Math.min(1000, Math.floor(r.gamesFinished))) : d.gamesFinished,

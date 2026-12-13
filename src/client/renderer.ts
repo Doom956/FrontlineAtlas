@@ -27,7 +27,7 @@ import { FrontLayer } from './render/fronts';
 import { TreatyLines } from './render/treatyLines';
 import { HeartlandLayer } from './render/heartland';
 import { liteWanted, MapGL } from './render/glmap';
-import { autoLevel } from './render/autoQuality';
+import { autoLevel, mapCanvasFactor } from './render/autoQuality';
 import { getSettings } from './settings/store';
 import { mapStyle } from './render/mapStyle';
 import { Map2D } from './render/map2d';
@@ -49,7 +49,7 @@ import { FighterFx } from './fx/fighters';
 import { DefenseFx } from './fx/defenseFx';
 import { GunAim } from './fx/gunAim';
 import { gameClockMs, TankFire } from './fx/tankFire';
-import { setSpriteState } from './render/pixelSprites';
+import { setSpriteState, spriteStats } from './render/pixelSprites';
 import { hueShift, prankView } from './fx/prankView';
 import { fogFor, type FogView } from './fog/fogView';
 import { mapLook, overlayShade, type MapLook } from './render/seasonView';
@@ -60,8 +60,6 @@ import type { UiState } from './uiState';
 export { formatCount } from './render/common';
 
 const SUPPLY_MS = 1000;
-/** Software rendering (no GPU): the map layer is drawn at this fraction of the canvas resolution (render/glmap.ts lite). */
-const LITE_GL_SCALE = 0.5;
 const SPAWN_MS = 400;
 const PALETTE_FRAMES = 12;
 
@@ -109,6 +107,12 @@ export interface RenderStats {
   flakPuffs?: number;
   trapMarks?: number;
   trapDirt?: number;
+  /** tank trap chunks blitted and redrawn this frame (fx/trapChunks.ts) */
+  trapBlits?: number;
+  trapBakes?: number;
+  /** unit sprites baked into the atlases since the page loaded, and atlas restarts (art/shared/atlas.ts; stats) */
+  spriteBakes?: number;
+  atlasResets?: number;
 }
 
 export class Renderer {
@@ -249,6 +253,7 @@ export class Renderer {
     this.buildings.reset();
     this.supply.reset();
     this.deposits.setGame(state);
+    this.defense.newGame();
     this.units.reset(map.width);
     this.fronts.reset(map.width, this.feed);
     this.treatyLines.reset(map.width, this.feed);
@@ -528,6 +533,10 @@ export class Renderer {
     this.stats.flakPuffs = this.defense.drawnPuffs;
     this.stats.trapMarks = this.defense.drawnTraps;
     this.stats.trapDirt = this.defense.drawnDirt;
+    this.stats.trapBlits = this.defense.chunks.stats.blits;
+    this.stats.trapBakes = this.defense.chunks.stats.bakes;
+    this.stats.spriteBakes = spriteStats.baked;
+    this.stats.atlasResets = spriteStats.resets;
     this.stats.gl = !!this.gl;
     this.stats.glLite = this.gl?.lite ?? false;
     this.stats.glSkipped = this.gl?.skipped ?? 0;
@@ -645,12 +654,16 @@ export class Renderer {
       this.dpr = dpr;
       this.canvas.width = Math.max(1, Math.round(cw * dpr));
       this.canvas.height = Math.max(1, Math.round(ch * dpr));
-      if (this.glCanvas) {
-        // the light map (software rendering) is drawn at half resolution and stretched: a quarter of the work
-        const k = this.gl?.lite ? LITE_GL_SCALE : 1;
-        this.glCanvas.width = Math.max(1, Math.round(this.canvas.width * k));
-        this.glCanvas.height = Math.max(1, Math.round(this.canvas.height * k));
-      }
+    }
+    if (this.glCanvas) {
+      // the light map (software rendering) is drawn at half resolution and stretched: a quarter of the work; on a
+      // high-resolution screen Map sharpness (and Auto quality) may draw the map's own canvas at fewer pixels per CSS px
+      // (render/autoQuality.ts mapBackingScale); the overlay with the names, units and markers stays at full resolution
+      const k = mapCanvasFactor(dpr, this.gl?.lite ?? false);
+      const gw = Math.max(1, Math.round(this.canvas.width * k));
+      const gh = Math.max(1, Math.round(this.canvas.height * k));
+      if (this.glCanvas.width !== gw) this.glCanvas.width = gw;
+      if (this.glCanvas.height !== gh) this.glCanvas.height = gh;
     }
     // The GL canvas sits right under the overlay canvas (inserted once the overlay is in the page).
     const gc = this.glCanvas;

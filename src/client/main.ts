@@ -2,7 +2,7 @@
 // the same sim in lockstep (mpgame.ts): turns from the server drive the ticks, actions go out as intents.
 // First the art lab gate: an art lab build opened at #artlab shows the lab and never starts the game (artlab/gate.ts).
 import { setLookOverride, type MapLook } from './render/seasonView';
-import { autoLevel, autoQuality, forceAutoLevel, qualityIsAuto } from './render/autoQuality';
+import { AQ_MAX_LEVEL, autoLevel, autoQuality, forceAutoLevel, mapBackingScale, qualityIsAuto } from './render/autoQuality';
 import { setSettingsProbes, wireSettings } from './settings/apply';
 import './artlab/gate';
 import './styles.css';
@@ -55,10 +55,8 @@ import { getUnitGroups, setUnitGroups } from './unitGroups';
 import { GameHistory } from './summary/history';
 import { gameSeconds } from '../sim/state';
 import { NAME_MAX_LENGTH } from '../net/protocol';
+import { STEP_MS, TickClock } from './tickClock';
 
-const STEP_MS = 1000 / TICKS_PER_SECOND;
-/** Most ticks run in one frame per x1 of speed; beyond that the game slows down instead of spiralling. */
-const MAX_TICKS_PER_FRAME = 4;
 const MAX_FRAME_MS = 250;
 const TOAST_MS = 3000;
 /** Menu background: a small AI-only game, restarted after this many game seconds or when it ends. */
@@ -678,7 +676,7 @@ function beginSession(state: GameState, settings: GameSettings, opts: { tutorial
   const own = session;
   broadcast.setView(() => (session === own ? view : null));
   if (!tutorial) spLink.start();
-  acc = 0;
+  clock.reset();
   menu.hide();
   app.classList.remove('in-menu');
 }
@@ -917,35 +915,35 @@ function toMenu(): void {
 
 // ------------------------------------------------------------------------------------------------ loop
 
-let acc = 0;
+/** the single-player clock: how many ticks a frame runs (tickClock.ts: a time budget per frame, a hard cap) */
+const clock = new TickClock();
 let last = performance.now();
 
 function runTicks(s: Session, dt: number): void {
   if (s.ui.paused || s.state.phase === 'over') {
-    acc = 0;
+    clock.reset();
     return;
   }
-  acc += dt * s.ui.speed;
-  const max = MAX_TICKS_PER_FRAME * s.ui.speed;
-  let n = 0;
-  while (acc >= STEP_MS && n < max) {
-    try {
-      const t0 = performance.now();
-      tick(s.state);
-      adminPerf.tickMs = adminPerf.tickMs * 0.9 + (performance.now() - t0) * 0.1;
-    } catch (err) {
-      console.error('Simulation error', err);
-      // the save notes it: a load replays the failed tick at the same point and goes on, as the player can here
-      s.recorder?.noteTickError(s.state.tick);
-      s.ui.paused = true;
-      s.ui.toast = { text: 'Simulation error: game paused (see console)', until: performance.now() + 10000 };
-      acc = 0;
-      return;
-    }
-    acc -= STEP_MS;
-    n++;
-  }
-  if (n >= max) acc = Math.min(acc, STEP_MS); // fell behind: drop the backlog
+  clock.run(
+    dt,
+    s.ui.speed,
+    () => {
+      try {
+        const t0 = performance.now();
+        tick(s.state);
+        adminPerf.tickMs = adminPerf.tickMs * 0.9 + (performance.now() - t0) * 0.1;
+        return true;
+      } catch (err) {
+        console.error('Simulation error', err);
+        // the save notes it: a load replays the failed tick at the same point and goes on, as the player can here
+        s.recorder?.noteTickError(s.state.tick);
+        s.ui.paused = true;
+        s.ui.toast = { text: 'Simulation error: game paused (see console)', until: performance.now() + 10000 };
+        return false;
+      }
+    },
+    () => performance.now(),
+  );
 }
 
 /**
@@ -964,12 +962,15 @@ function autoQualityFrame(cur: Session, now: number, rawDt: number, work: number
   const level = autoQuality.push(renderer.lite ? work : rawDt, now, qualityIsAuto());
   if (level !== null && level > 0 && !aqSaid) {
     aqSaid = true;
-    cur.hud?.notice('Lighter graphics on to keep the game smooth (Settings, Graphics)');
+    // the map itself gets a little softer on a high-resolution screen or the light map: say so, and where to change it
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const softer = level >= AQ_MAX_LEVEL || renderer.lite || mapBackingScale(dpr, undefined, undefined, level) < dpr;
+    cur.hud?.notice(`Lighter graphics on to keep the game smooth: ${softer ? 'the map is a little softer and ' : ''}some effects are off. Change it in Menu > Display.`);
   }
 }
 
 /** Rolling frame cost (ms) for the test hook: sim ticks, renderer, HUD. */
-const perf = { sim: 0, render: 0, hud: 0, frames: 0 };
+const perf = { sim: 0, render: 0, hud: 0, frames: 0, simMax: 0, renderMax: 0 };
 
 /** Auto graphics quality (render/autoQuality.ts): the game it is measuring, when it starts to, whether it spoke yet */
 let aqSession: Session | null = null;
@@ -1030,6 +1031,7 @@ function frame(now: number): void {
     }
     const t1 = performance.now();
     perf.sim += t1 - t0;
+    perf.simMax = Math.max(perf.simMax, t1 - t0);
     // A background game that hit a sim error stays paused (static) instead of being regenerated every frame.
     if (!s.human && (s.state.phase === 'over' || s.state.tick > BG_MAX_SECONDS * TICKS_PER_SECOND)) {
       startBackground();
@@ -1051,6 +1053,7 @@ function frame(now: number): void {
           cur.tutorial.frame();
         }
         perf.render += t3 - t2;
+        perf.renderMax = Math.max(perf.renderMax, t3 - t2);
         perf.hud += performance.now() - t3;
         perf.frames++;
         autoQualityFrame(cur, now, rawDt, performance.now() - t0);
@@ -1082,8 +1085,8 @@ declare global {
       /** Runs n ticks synchronously (tests). */
       advance: (n: number) => void;
       toMenu: () => void;
-      /** Average ms per frame spent in the sim, renderer and HUD since the last call (resets the counters). */
-      perf: () => { sim: number; render: number; hud: number; frames: number };
+      /** Average ms per frame spent in the sim, renderer and HUD since the last call, and the slowest frame's sim and render ms (resets the counters). */
+      perf: () => { sim: number; render: number; hud: number; frames: number; simMax: number; renderMax: number };
       /** The renderer's per-frame counters (ms per layer, tiles applied, things drawn). */
       renderStats: () => Renderer['stats'];
       /** hashState of the game shown now (online and offline) */
@@ -1137,8 +1140,8 @@ window.__borderfall = {
   toMenu,
   perf: () => {
     const n = Math.max(1, perf.frames);
-    const out = { sim: perf.sim / n, render: perf.render / n, hud: perf.hud / n, frames: perf.frames };
-    perf.sim = perf.render = perf.hud = perf.frames = 0;
+    const out = { sim: perf.sim / n, render: perf.render / n, hud: perf.hud / n, frames: perf.frames, simMax: perf.simMax, renderMax: perf.renderMax };
+    perf.sim = perf.render = perf.hud = perf.frames = perf.simMax = perf.renderMax = 0;
     return out;
   },
   renderStats: () => ({ ...renderer.stats }),

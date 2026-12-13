@@ -1,12 +1,15 @@
 // Auto graphics quality while playing (look only; nothing here touches the sim). When Settings > Graphics quality is
 // Auto and frames stay slow, the heaviest visual extras go off in steps; when frames stay fast for a good while, they
 // come back one step at a time.
-//   level 1  night lights and the glow round blasts off
-//   level 2  map effects (smoke, ripples, blasts, flashes) and animated details off: trains drawn as dots
+//   level 1  night lights and the glow round blasts off; on a high-resolution screen the map is drawn at 1.5 screen
+//            pixels per CSS px instead of every screen pixel (Map sharpness Auto, mapBackingScale)
+//   level 2  map effects (smoke, ripples, blasts, flashes) and animated details off: trains drawn as dots; the map at
+//            1 pixel per CSS px
 //   level 3  the light map (half the sharpness, fewer frames a second)
-// High and Low are the player's own choice and are never changed: the level is 0 then.
+// High and Low are the player's own choice and are never changed: the level is 0 then. Only the map's own canvas gets
+// coarser: the names, markers and units over it and every button and text stay at the screen's full resolution.
 // The step logic (AutoQuality) is plain numbers in, a level out, so tests drive it with made-up frame times.
-import { getSettings } from '../settings/store';
+import { getSettings, type MapSharpness, type Quality } from '../settings/store';
 
 export const AQ_MAX_LEVEL = 3;
 export interface AutoQualityOptions {
@@ -157,4 +160,37 @@ export function forceAutoLevel(level: number): void {
 /** True when the Settings' quality is Auto. */
 export function qualityIsAuto(): boolean {
   return getSettings().quality === 'auto';
+}
+
+// ------------------------------------------------------------------------------------------------ map sharpness
+
+/** Map canvas pixels per CSS px that Auto steps down to on a high-resolution screen, by level (index = level). */
+export const AQ_MAP_SCALE: readonly number[] = [Infinity, 1.5, 1, 1];
+
+/**
+ * Pixels per CSS px the map's own canvas (the WebGL terrain and borders, render/glmap.ts) is drawn at on a screen of
+ * `dpr`: every screen pixel for Map sharpness Full (and Auto at level 0 or High quality), one per CSS px for Faster, and
+ * on Auto quality the steps of AQ_MAP_SCALE as frames stay slow. Never above dpr; a 1x screen is never changed. The
+ * light map (level 3, Low) uses half the screen resolution or this, whichever is lower (renderer.ts).
+ */
+export function mapBackingScale(dpr: number, sharpness: MapSharpness = getSettings().mapSharpness, quality: Quality = getSettings().quality, level = autoLevel()): number {
+  const d = dpr > 0 ? dpr : 1;
+  if (sharpness === 'full') return d;
+  if (sharpness === 'fast') return Math.min(d, 1);
+  if (quality !== 'auto') return d;
+  return Math.min(d, AQ_MAP_SCALE[Math.max(0, Math.min(AQ_MAP_SCALE.length - 1, level))]);
+}
+
+/** Software rendering (no GPU): the light map (render/glmap.ts lite) is drawn at this fraction of the screen's pixels. */
+export const LITE_MAP_FACTOR = 0.5;
+
+/**
+ * The map canvas size as a fraction of the overlay canvas (screen pixels) on a screen of `dpr`: mapBackingScale / dpr,
+ * and on the light map the lower of that and LITE_MAP_FACTOR, so a later Auto step never draws more pixels than an
+ * earlier one (a 3x screen: level 2 at 1 pixel per CSS px, the light map too, not 1.5).
+ */
+export function mapCanvasFactor(dpr: number, lite: boolean, backing = mapBackingScale(dpr)): number {
+  const d = dpr > 0 ? dpr : 1;
+  const sharp = backing / d;
+  return lite ? Math.min(LITE_MAP_FACTOR, sharp) : sharp;
 }

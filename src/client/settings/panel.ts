@@ -11,7 +11,7 @@ import { creditsContent } from '../sound/creditsView';
 import { clientBuildId } from '../../net/client';
 import { PROTOCOL_VERSION } from '../../net/protocol';
 import { qualityInfo, testSound } from './apply';
-import { DISPLAY_KEYS, GAMEPLAY_KEYS, getSettings, PASS_GAMES, resetSettings, setSetting, SOUND_KEYS, type Quality, type ReduceMotion } from './store';
+import { DISPLAY_KEYS, GAMEPLAY_KEYS, getSettings, PASS_GAMES, resetSettings, setSetting, SOUND_KEYS, type MapSharpness, type Quality, type ReduceMotion } from './store';
 import './settings.css';
 
 export type SettingsTab = 'sound' | 'display' | 'gameplay' | 'about';
@@ -230,7 +230,21 @@ export class SettingsPanel {
       quality.set(q);
       const info = qualityInfo();
       const now = info ? (q === 'auto' ? ` Auto uses ${info.software ? 'Low here: this browser draws without a graphics card' : 'High here'}.` : '') : '';
-      setText(qualityNote, `Low draws a simpler map at half the sharpness and fewer frames a second, for slow computers.${now} While you play, Auto also switches off night lights, effects and fancy trains in steps if the game runs slowly. High and Low are never changed.`);
+      setText(qualityNote, `Low draws a simpler map at half the sharpness and fewer frames a second, for slow computers.${now} While you play, Auto also switches off night lights, effects and fancy trains in steps if the game runs slowly, and on a high-resolution screen draws the map with fewer pixels (Map sharpness). High and Low are never changed.`);
+    });
+
+    // the map's own canvas on a high-resolution screen (render/autoQuality.ts mapBackingScale): text stays sharp
+    const sharpNote = el('p', 'note');
+    const sharp = choice<MapSharpness>([{ v: 'auto', label: 'Auto' }, { v: 'full', label: 'Sharpest' }, { v: 'fast', label: 'Faster' }], (v) => {
+      setSetting('mapSharpness', v);
+      this.sync();
+    }, 'settings-map-sharpness');
+    sec.append(field('Map sharpness', sharp.el, sharpNote));
+    this.syncs.push(() => {
+      sharp.set(getSettings().mapSharpness);
+      const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+      const here = dpr > 1 ? `This screen: high resolution (${Math.round(dpr * 100) / 100}x).` : 'This screen is not high resolution, so all three look the same here.';
+      setText(sharpNote, `Sharpest uses every pixel of a high-resolution screen. Faster draws the map a little softer and runs smoother on a slow graphics card. Names, units, text and buttons stay sharp either way. Auto starts sharp and turns softer only if the game runs slowly (needs Graphics quality: Auto). ${here}`);
     });
 
     // day and night on the map (look only): off keeps it noon; the seasons always show

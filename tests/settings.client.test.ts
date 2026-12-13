@@ -196,6 +196,21 @@ describe('Settings panel', () => {
     expect(mapStyle()).toBe('ground');
   });
 
+  it('Display: Map sharpness (Auto, Sharpest, Faster) saved at once, explained in plain words, reset with the section', () => {
+    const p = new SettingsPanel({ gameplay: hooks().gameplay });
+    const sec = byTest(p.el as unknown as FakeEl, 'settings-sec-display');
+    const m = byTest(sec, 'settings-map-sharpness');
+    expect(all(m, (e) => e.tag === 'button').map((b) => b.textContent)).toEqual(['Auto', 'Sharpest', 'Faster']);
+    expect(button(m, 'Auto').attrs['aria-pressed']).toBe('true');
+    expect(sec.textContent).toContain('Map sharpness');
+    expect(sec.textContent).toContain('text and buttons stay sharp');
+    button(m, 'Faster').click();
+    expect(store.getSettings().mapSharpness).toBe('fast');
+    expect(button(m, 'Faster').attrs['aria-pressed']).toBe('true');
+    byTest(sec, 'settings-reset-display').click();
+    expect(store.getSettings().mapSharpness).toBe('auto');
+  });
+
   it('Display: a Day and night switch, on by default, saved under the settings key; Always day keeps it noon', () => {
     const mem = new MemStore();
     store.useSettingsStorage(mem);
