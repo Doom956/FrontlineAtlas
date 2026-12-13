@@ -171,7 +171,7 @@ export const AQ_MAP_SCALE: readonly number[] = [Infinity, 1.5, 1, 1];
  * Pixels per CSS px the map's own canvas (the WebGL terrain and borders, render/glmap.ts) is drawn at on a screen of
  * `dpr`: every screen pixel for Map sharpness Full (and Auto at level 0 or High quality), one per CSS px for Faster, and
  * on Auto quality the steps of AQ_MAP_SCALE as frames stay slow. Never above dpr; a 1x screen is never changed. The
- * light map (level 3, Low) halves its canvas on top of this (renderer.ts).
+ * light map (level 3, Low) uses half the screen resolution or this, whichever is lower (renderer.ts).
  */
 export function mapBackingScale(dpr: number, sharpness: MapSharpness = getSettings().mapSharpness, quality: Quality = getSettings().quality, level = autoLevel()): number {
   const d = dpr > 0 ? dpr : 1;
@@ -179,4 +179,18 @@ export function mapBackingScale(dpr: number, sharpness: MapSharpness = getSettin
   if (sharpness === 'fast') return Math.min(d, 1);
   if (quality !== 'auto') return d;
   return Math.min(d, AQ_MAP_SCALE[Math.max(0, Math.min(AQ_MAP_SCALE.length - 1, level))]);
+}
+
+/** Software rendering (no GPU): the light map (render/glmap.ts lite) is drawn at this fraction of the screen's pixels. */
+export const LITE_MAP_FACTOR = 0.5;
+
+/**
+ * The map canvas size as a fraction of the overlay canvas (screen pixels) on a screen of `dpr`: mapBackingScale / dpr,
+ * and on the light map the lower of that and LITE_MAP_FACTOR, so a later Auto step never draws more pixels than an
+ * earlier one (a 3x screen: level 2 at 1 pixel per CSS px, the light map too, not 1.5).
+ */
+export function mapCanvasFactor(dpr: number, lite: boolean, backing = mapBackingScale(dpr)): number {
+  const d = dpr > 0 ? dpr : 1;
+  const sharp = backing / d;
+  return lite ? Math.min(LITE_MAP_FACTOR, sharp) : sharp;
 }

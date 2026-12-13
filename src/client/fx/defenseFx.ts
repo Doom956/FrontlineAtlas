@@ -114,7 +114,6 @@ export class DefenseFx {
   /** bumped whenever the trap list is recomputed (the chunks compare their lists then) */
   private trapGen = 0;
   private trapSeen = new Uint8Array(0);
-  private trapState: GameState | null = null;
   /** the hedgehogs drawn into cached chunks (fx/trapChunks.ts) */
   readonly chunks = new TrapChunks();
   /** puffs drawn last frame, hedgehogs drawn (tests, stats) */
@@ -530,20 +529,29 @@ export class DefenseFx {
     return out;
   }
 
+  /** A new game (Renderer.setGame): forget the last game's trap list and chunk canvases. */
+  newGame(): void {
+    this.trapKey = '';
+    this.traps = [];
+    this.chunks.reset();
+  }
+
   /** Steel hedgehogs along the trap bands (from TRAP_ZOOM), from cached chunks (fx/trapChunks.ts). Before the units. */
   drawGround(ctx: CanvasRenderingContext2D, state: GameState, cam: Camera, nowMs: number, me: number, dpr: number): void {
     this.drawnTraps = 0;
     this.chunks.stats.blits = this.chunks.stats.bakes = 0;
-    if (cam.zoom < TRAP_ZOOM) return;
-    if (state !== this.trapState) {
-      this.trapState = state;
-      this.chunks.reset();
-      this.trapKey = '';
+    if (cam.zoom < TRAP_ZOOM) {
+      // out of the trap range: free the chunk canvases (they would be redrawn at a new zoom anyway)
+      if (this.chunks.size) this.chunks.reset();
+      return;
     }
     const k = cam.zoom >= 9 ? 2 : cam.zoom >= 6 ? 1.5 : 1;
     const view: TrapView = { x: cam.x, y: cam.y, zoom: cam.zoom, viewW: cam.viewW, viewH: cam.viewH, dpr, k };
     const tiles = this.trapTiles(state, this.chunks.needRect(view, state.map.width, state.map.height), nowMs);
-    if (!tiles.length) return;
+    if (!tiles.length) {
+      if (this.chunks.size) this.chunks.reset();
+      return;
+    }
     const f = this.active;
     const owner = state.map.owner;
     const shown = f ? (t: number): boolean => owner[t] === me || f.visible(t) : null;

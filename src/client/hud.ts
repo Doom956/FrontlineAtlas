@@ -631,9 +631,13 @@ export class Hud {
     this.ctx.confirm(text, label, run);
   }
   /** Opens a drawer (closing another); with toggle, a second press closes it. */
-  /** One plain line as a toast (used once per game by Auto graphics quality); clicking it opens Settings. */
+  /** One plain line as a toast (used once per game by Auto graphics quality); clicking it opens Menu, Display. */
   notice(text: string): void {
-    this.toasts.show({ text, kind: 'info', icon: 'info', ms: 9000, key: 'auto-quality', onClick: () => this.openDrawer('settings') });
+    const open = (): void => {
+      this.openDrawer('settings');
+      this.drawer.page<SettingsPage>('settings')?.panel.show('display');
+    };
+    this.toasts.show({ text, kind: 'info', icon: 'info', ms: 9000, key: 'auto-quality', onClick: open });
   }
 
   openDrawer(id: DrawerId, toggle = false): void {

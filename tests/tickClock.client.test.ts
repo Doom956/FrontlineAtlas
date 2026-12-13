@@ -1,7 +1,8 @@
-// The single-player clock (src/client/tickClock.ts): real time times the speed in ticks, a time budget per frame so a
-// slow frame does not snowball, the backlog caught up over the next frames, and the old hard cap.
+// The single-player clock (src/client/tickClock.ts): real time times the speed in ticks, the steady share of a frame
+// always runs (speed steps keep their meaning), a time budget only for catch-up after a one-off slow frame, the
+// backlog caught up over the next frames, a speed change drops the old speed's backlog, and the old hard cap.
 import { describe, expect, it } from 'vitest';
-import { CARRY_TICKS, MAX_TICKS_PER_FRAME, SIM_BUDGET_MS, STEP_MS, TickClock } from '../src/client/tickClock';
+import { MAX_TICKS_PER_FRAME, SIM_BUDGET_MS, STEP_MS, TickClock } from '../src/client/tickClock';
 
 /** a clock whose ticks each cost `cost` ms of fake time */
 function rig(cost: number) {
@@ -36,19 +37,44 @@ describe('single-player tick clock', () => {
     }
   });
 
-  it('a slow frame does not make the next one run more sim: expensive ticks stop at the budget', () => {
-    const r = rig(15);
-    let most = 0;
-    for (let i = 0; i < 50; i++) most = Math.max(most, r.frame(200));
-    // 2 ticks owed a frame, but after the first (15 ms) the 12 ms budget is spent: one a frame, the game slows
-    expect(most).toBe(1);
-    expect(r.c.lastStop).toBe('budget');
-    // the backlog kept for later stays bounded
-    expect(r.c.acc).toBeLessThanOrEqual(CARRY_TICKS * STEP_MS + 200);
-    // at x2 the budget doubles
-    const r2 = rig(15);
-    for (let i = 0; i < 10; i++) most = r2.frame(200, 2);
-    expect(most).toBe(2);
+  it('keeps every speed when frames are slow but the machine can carry it (as before the budget)', () => {
+    /** game speed reached when each frame draws for `render` ms and each tick costs `cost` ms (the next frame's dt) */
+    const speedOf = (render: number, cost: number, speed: number): number => {
+      const r = rig(cost);
+      let dt = render;
+      let real = 0;
+      for (let i = 0; i < 400; i++) {
+        real += dt;
+        const n = r.frame(dt, speed);
+        dt = render + n * cost;
+      }
+      return (r.ticks() * STEP_MS) / real;
+    };
+    for (const [render, cost] of [
+      [60, 30],
+      [140, 25],
+      [100, 15],
+      [16.7, 2],
+      [200, 3],
+    ]) {
+      expect(speedOf(render, cost, 1)).toBeGreaterThan(0.97);
+      expect(speedOf(render, cost, 2)).toBeGreaterThan(1.94);
+    }
+    // x4 at 2 to 3 ms a tick (the owner's late game): full speed at any frame rate
+    expect(speedOf(140, 3, 4)).toBeGreaterThan(3.88);
+    // x4 at 30 ms a tick needs 120 ms of sim per 100 ms: beyond any machine; the hard cap keeps it above x2 (as before)
+    expect(speedOf(60, 30, 4)).toBeGreaterThan(2);
+    expect(speedOf(60, 30, 4)).toBeLessThan(4);
+  });
+
+  it('a speed change drops the old speed\'s backlog instead of running it as a burst', () => {
+    const r = rig(30);
+    r.frame(16.7, 4);
+    r.frame(250, 4);
+    const after: number[] = [];
+    for (let i = 0; i < 5; i++) after.push(r.frame(16.7, 1));
+    // 5 frames of 16.7 ms at x1 owe under one tick; at most the one kept from before
+    expect(after.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1);
     expect(SIM_BUDGET_MS).toBe(12);
   });
 
@@ -56,8 +82,9 @@ describe('single-player tick clock', () => {
     const r = rig(9);
     const per: number[] = [];
     for (let i = 0; i < 30; i++) per.push(r.frame(i === 10 ? 250 : 16.7));
-    // the long frame owes 2.5 ticks: two run (9 + 9 ms), the rest waits for the next frames
+    // the long frame owes 2.5 ticks: its steady share (1) and one more within the budget (9 + 9 ms), the rest waits
     expect(Math.max(...per)).toBe(2);
+    expect(per[10]).toBe(2);
     const total = per.reduce((a, b) => a + b, 0);
     expect(Math.abs(total - (29 * 16.7 + 250) / STEP_MS)).toBeLessThanOrEqual(1);
   });

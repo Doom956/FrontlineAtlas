@@ -3,14 +3,16 @@
 // hedgehogs of a world-aligned block of tiles (a chunk, S x S tiles) are stamped once into a canvas at device
 // resolution and the chunk is blitted 1:1 each frame: a handful of drawImage calls.
 //
-// Pixel-identical to stamping every hedgehog on the screen: each hedgehog lands on exactly the device pixel the direct
-// path rounds it to (the same arithmetic as Camera.tileToScreen and flak.drawHedgehog), chunks own disjoint device
-// rectangles (shared edges come from one formula), and a hedgehog that crosses a chunk edge is stamped into both
-// chunks, clipped, in the list's order. Each frame every chunk checks, per hedgehog, its device offset in the chunk and
-// whether it is shown (fog of war); any change redraws that chunk. Panning by whole device pixels keeps every offset,
-// so a still or panned view only blits; a new zoom or a refreshed trap list redraws the chunks that changed.
-// While the zoom is changing (two frames in a row at different scales) the hedgehogs are stamped directly, so a
-// zoom animation costs no more than before.
+// Positions do not depend on the camera's pan: at a given zoom every hedgehog and every chunk edge has a fixed whole
+// device pixel in world space (hedgehogWorld, chunkEdge), and the whole frame is shifted by one whole device pixel
+// offset (panDevice). So any pan, by whole or fractional pixels (keyboard, a drag at 125% or 150% Windows scaling, the
+// nuke shake), keeps every chunk's picture: a still or panned view only blits. A hedgehog lands within 1 device px of
+// where rounding it alone would put it (the old per-hedgehog path), and all of them move together. Chunks own
+// disjoint device rectangles (shared edges come from one formula), and a hedgehog that crosses a chunk edge is stamped
+// into both chunks, clipped, in the list's order. Each frame every chunk in view checks, per hedgehog, whether it is
+// shown (fog of war); a change redraws that chunk. A new zoom or a refreshed trap list redraws the chunks that changed.
+// While the zoom is changing (two frames in a row at different scales) the hedgehogs are stamped directly (the same
+// positions), so a zoom animation costs no more than before.
 
 type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -19,6 +21,8 @@ type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export const CHUNK_TARGET_PX = 256;
 /** Chunks kept (least recently used ones go first); the canvases are reused. */
 export const MAX_CHUNKS = 160;
+/** Spare chunk canvases kept for reuse (a new zoom releases a whole view's worth and needs them again). */
+export const POOL_MAX = 64;
 /** Tiles round a chunk whose hedgehogs may reach into it (a hedgehog is 5 k CSS px wide, k <= 2, zoom >= 4). */
 export const CHUNK_MARGIN = 2;
 
@@ -36,18 +40,22 @@ export interface TrapView {
 
 /** Tiles per chunk side at this scale. */
 export function chunkTiles(zoom: number, dpr: number): number {
-  return Math.max(4, Math.round(CHUNK_TARGET_PX / (zoom * dpr)));
+  return Math.max(2, Math.round(CHUNK_TARGET_PX / (zoom * dpr)));
 }
 
-/** Device px of a hedgehog's top-left corner along one axis: flak.drawHedgehog's snap of Camera.tileToScreen. */
-export function hedgehogDevice(tileCentre: number, cam: number, zoom: number, viewHalf: number, k: number, dpr: number): number {
-  const s = (tileCentre - cam) * zoom + viewHalf;
-  return Math.round((s - 2.5 * k) * dpr);
+/** World device px (camera at 0, no view offset) of a hedgehog's top-left corner along one axis, a whole pixel. */
+export function hedgehogWorld(tileCentre: number, zoom: number, k: number, dpr: number): number {
+  return Math.round((tileCentre * zoom - 2.5 * k) * dpr);
 }
 
-/** Device px of a chunk edge at world tile coordinate `edge` (shared by the two chunks it parts). */
-export function chunkEdge(edge: number, cam: number, zoom: number, viewHalf: number, dpr: number): number {
-  return Math.floor(((edge - cam) * zoom + viewHalf) * dpr);
+/** World device px of a chunk edge at world tile coordinate `edge` (shared by the two chunks it parts). */
+export function chunkEdge(edge: number, zoom: number, dpr: number): number {
+  return Math.floor(edge * zoom * dpr);
+}
+
+/** The whole device px shift from world device px to the screen along one axis this frame (Camera.tileToScreen, rounded). */
+export function panDevice(cam: number, zoom: number, viewHalf: number, dpr: number): number {
+  return Math.round((viewHalf - cam * zoom) * dpr);
 }
 
 interface Chunk {
@@ -118,10 +126,10 @@ export class TrapChunks {
     return n;
   }
 
-  /** Forget everything (a new game). */
+  /** Forget everything and free the canvases (a new game, the view zoomed out of the trap range, no traps in view). */
   reset(): void {
-    for (const c of this.chunks.values()) this.release(c);
     this.chunks.clear();
+    this.pool.length = 0;
     this.scaleKey = '';
     this.lastKey = '';
     this.gen = -1;
@@ -183,28 +191,34 @@ export class TrapChunks {
     const hh = v.viewH / 2;
     const devW = Math.round(v.viewW * dpr);
     const devH = Math.round(v.viewH * dpr);
+    const px = panDevice(v.x, v.zoom, hw, dpr);
+    const py = panDevice(v.y, v.zoom, hh, dpr);
     const cx0 = Math.floor((v.x - hw / v.zoom) / s);
     const cy0 = Math.floor((v.y - hh / v.zoom) / s);
     const cx1 = Math.floor((v.x + hw / v.zoom) / s);
     const cy1 = Math.floor((v.y + hh / v.zoom) / s);
     let blitting = false;
     for (let cy = cy0; cy <= cy1; cy++) {
-      const dy0 = chunkEdge(cy * s, v.y, v.zoom, hh, dpr);
-      const dy1 = chunkEdge((cy + 1) * s, v.y, v.zoom, hh, dpr);
+      const ey0 = chunkEdge(cy * s, v.zoom, dpr);
+      const ey1 = chunkEdge((cy + 1) * s, v.zoom, dpr);
+      const dy0 = ey0 + py;
+      const dy1 = ey1 + py;
       if (dy1 <= 0 || dy0 >= devH) continue;
       for (let cx = cx0; cx <= cx1; cx++) {
         const c = this.chunks.get(this.id(cx, cy));
         if (!c || !c.tiles.length) continue;
-        const dx0 = chunkEdge(cx * s, v.x, v.zoom, hw, dpr);
-        const dx1 = chunkEdge((cx + 1) * s, v.x, v.zoom, hw, dpr);
+        const ex0 = chunkEdge(cx * s, v.zoom, dpr);
+        const ex1 = chunkEdge((cx + 1) * s, v.zoom, dpr);
+        const dx0 = ex0 + px;
+        const dx1 = ex1 + px;
         if (dx1 <= 0 || dx0 >= devW) continue;
         c.used = this.frame;
-        const n = this.check(c, dx0, dy0, dx1 - dx0, dy1 - dy0, mapW, v, shown, devW, devH);
+        const n = this.check(c, ex0, ey0, ex1 - ex0, ey1 - ey0, px, py, mapW, v, shown, devW, devH);
         if (n < 0) continue; // nothing in it shows
         if (!c.baked) {
           if (!this.bake(c, sprite)) {
             // no canvas: straight on the screen
-            this.stampChunk(ctx, c, dx0, dy0, sprite);
+            this.stampChunk(ctx, c, dx0, dy0, sprite, true);
             continue;
           }
           st.bakes++;
@@ -252,12 +266,9 @@ export class TrapChunks {
     for (const [id, c] of this.chunks) {
       const l = fresh.get(id);
       if (!l) {
-        // not in this list's rectangle (or no traps now): an empty list where the rectangle covers it
-        if (c.tiles.length) {
-          c.tiles = [];
-          c.baked = false;
-        }
-        c.gen = gen;
+        // no traps in it now (or outside this list's rectangle): forget it, its canvas goes back to the pool
+        this.release(c);
+        this.chunks.delete(id);
         continue;
       }
       if (!sameList(c.tiles, l)) {
@@ -276,10 +287,12 @@ export class TrapChunks {
   }
 
   /**
-   * Where each hedgehog of the chunk lands now, relative to the chunk's corner, and whether it shows: a difference from
-   * what the canvas holds marks it for a redraw. Returns the hedgehogs shown inside the chunk, -1 when none.
+   * Where each hedgehog of the chunk lands, relative to the chunk's corner (whole device px, the same at any pan), and
+   * whether it shows: a difference from what the canvas holds marks it for a redraw. (ex0, ey0) is the chunk's corner
+   * in world device px, (px, py) the frame's shift to the screen. Returns the hedgehogs shown inside the chunk, -1 when
+   * none.
    */
-  private check(c: Chunk, dx0: number, dy0: number, w: number, h: number, mapW: number, v: TrapView, shown: ((t: number) => boolean) | null, devW: number, devH: number): number {
+  private check(c: Chunk, ex0: number, ey0: number, w: number, h: number, px: number, py: number, mapW: number, v: TrapView, shown: ((t: number) => boolean) | null, devW: number, devH: number): number {
     const n = c.tiles.length;
     if (c.relX.length !== n) {
       c.relX = new Int32Array(n);
@@ -295,19 +308,23 @@ export class TrapChunks {
     let same = c.baked;
     let inside = 0;
     const side = this.side;
-    const hw = v.viewW / 2;
-    const hh = v.viewH / 2;
     const s0 = this.s;
+    const dx0 = ex0 + px;
+    const dy0 = ey0 + py;
+    // a baked chunk's offsets cannot have changed (same tiles, same scale): only fog is checked then
+    const place = !same;
     for (let i = 0; i < n; i++) {
       const t = c.tiles[i];
       const tx = t % mapW;
       const ty = (t / mapW) | 0;
-      const rx = hedgehogDevice(tx + 0.5, v.x, v.zoom, hw, v.k, v.dpr) - dx0;
-      const ry = hedgehogDevice(ty + 0.5, v.y, v.zoom, hh, v.k, v.dpr) - dy0;
+      if (place) {
+        c.relX[i] = hedgehogWorld(tx + 0.5, v.zoom, v.k, v.dpr) - ex0;
+        c.relY[i] = hedgehogWorld(ty + 0.5, v.zoom, v.k, v.dpr) - ey0;
+      }
+      const rx = c.relX[i];
+      const ry = c.relY[i];
       const on = !shown || shown(t) ? 1 : 0;
-      if (same && (c.relX[i] !== rx || c.relY[i] !== ry || c.shown[i] !== on)) same = false;
-      c.relX[i] = rx;
-      c.relY[i] = ry;
+      if (same && c.shown[i] !== on) same = false;
       c.shown[i] = on;
       // counted once (in the chunk that holds its tile), when it is on the screen
       if (on && Math.floor(tx / s0) === c.cx && Math.floor(ty / s0) === c.cy && rx + dx0 < devW && rx + dx0 + side > 0 && ry + dy0 < devH && ry + dy0 + side > 0) this.stats.shown++;
@@ -335,15 +352,17 @@ export class TrapChunks {
     const g = c.ctx!;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, c.w + 1, c.h + 1);
-    this.stampChunk(g, c, 0, 0, sprite);
+    this.stampChunk(g, c, 0, 0, sprite, false);
     c.baked = true;
     return true;
   }
 
-  /** The chunk's shown hedgehogs that reach into it, at (ox, oy) device px + their offsets, identity transform. */
-  private stampChunk(g: Ctx2D, c: Chunk, ox: number, oy: number, sprite: AnyCanvas): void {
+  /**
+   * The chunk's shown hedgehogs that reach into it, at (ox, oy) device px + their offsets, identity transform; `direct`
+   * (on the screen) clips them to the chunk's rectangle.
+   */
+  private stampChunk(g: Ctx2D, c: Chunk, ox: number, oy: number, sprite: AnyCanvas, direct: boolean): void {
     const side = this.side;
-    const direct = ox !== 0 || oy !== 0;
     if (direct) {
       g.save();
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -364,16 +383,16 @@ export class TrapChunks {
 
   /** The zoom is moving: every shown hedgehog straight on the screen (the old way). */
   private direct(ctx: CanvasRenderingContext2D, tiles: readonly number[], mapW: number, v: TrapView, shown: ((t: number) => boolean) | null, sprite: AnyCanvas): number {
-    const hw = v.viewW / 2;
-    const hh = v.viewH / 2;
     const side = sprite.width;
     const devW = Math.round(v.viewW * v.dpr);
     const devH = Math.round(v.viewH * v.dpr);
+    const px = panDevice(v.x, v.zoom, v.viewW / 2, v.dpr);
+    const py = panDevice(v.y, v.zoom, v.viewH / 2, v.dpr);
     let drew = false;
     for (const t of tiles) {
       if (shown && !shown(t)) continue;
-      const x = hedgehogDevice((t % mapW) + 0.5, v.x, v.zoom, hw, v.k, v.dpr);
-      const y = hedgehogDevice(((t / mapW) | 0) + 0.5, v.y, v.zoom, hh, v.k, v.dpr);
+      const x = hedgehogWorld((t % mapW) + 0.5, v.zoom, v.k, v.dpr) + px;
+      const y = hedgehogWorld(((t / mapW) | 0) + 0.5, v.zoom, v.k, v.dpr) + py;
       if (x >= devW || y >= devH || x + side <= 0 || y + side <= 0) continue;
       if (!drew) {
         drew = true;
@@ -389,7 +408,7 @@ export class TrapChunks {
   }
 
   private release(c: Chunk): void {
-    if (c.canvas && this.pool.length < 16) this.pool.push(c.canvas);
+    if (c.canvas && this.pool.length < POOL_MAX) this.pool.push(c.canvas);
     c.canvas = null;
     c.ctx = null;
     c.baked = false;

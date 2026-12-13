@@ -2,7 +2,7 @@
 // canvas steps from every screen pixel to 1.5 and then 1 pixel per CSS px as Auto quality steps down, never above the
 // screen's dpr, never on a 1x screen; Sharpest and Faster are the player's pick; High quality is never changed.
 import { describe, expect, it } from 'vitest';
-import { AQ_MAP_SCALE, mapBackingScale } from '../src/client/render/autoQuality';
+import { AQ_MAP_SCALE, LITE_MAP_FACTOR, mapBackingScale, mapCanvasFactor } from '../src/client/render/autoQuality';
 import { DEFAULT_SETTINGS, DISPLAY_KEYS, parseSettings } from '../src/client/settings/store';
 
 describe('map backing scale', () => {
@@ -25,6 +25,23 @@ describe('map backing scale', () => {
     expect(mapBackingScale(2, 'auto', 'low', 0)).toBe(2);
     expect(mapBackingScale(0.5, 'fast', 'auto', 0)).toBe(0.5);
     expect(mapBackingScale(0, 'auto', 'auto', 0)).toBe(1);
+  });
+
+  it('the light map never draws more pixels than the step before it, and keeps half the screen where that is fewer', () => {
+    // a 3x screen on Auto: level 2 draws 1 pixel per CSS px; the light map (level 3) must not go back up to 1.5
+    const css = (dpr: number, lite: boolean, level: number): number => dpr * mapCanvasFactor(dpr, lite, mapBackingScale(dpr, 'auto', 'auto', level));
+    expect(css(3, false, 2)).toBe(1);
+    expect(css(3, true, 3)).toBe(1);
+    expect(css(3, true, 3)).toBeLessThanOrEqual(css(3, false, 2));
+    // a 2x screen: the light map at 1 pixel per CSS px, as before; a 1x screen: half, as before
+    expect(css(2, true, 3)).toBe(1);
+    expect(css(1, true, 3)).toBe(LITE_MAP_FACTOR);
+    // Low quality (light map) with Faster on a 3x screen: Faster counts too
+    expect(3 * mapCanvasFactor(3, true, mapBackingScale(3, 'fast', 'low', 0))).toBe(1);
+    // Low quality, Sharpest, 2x: the light map's own half
+    expect(mapCanvasFactor(2, true, mapBackingScale(2, 'full', 'low', 0))).toBe(LITE_MAP_FACTOR);
+    // not the light map: the backing scale over the dpr
+    expect(mapCanvasFactor(2, false, 1.5)).toBe(0.75);
   });
 
   it('is a Display setting, Auto by default; bad saved values fall back', () => {

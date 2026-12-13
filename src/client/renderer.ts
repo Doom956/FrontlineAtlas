@@ -27,7 +27,7 @@ import { FrontLayer } from './render/fronts';
 import { TreatyLines } from './render/treatyLines';
 import { HeartlandLayer } from './render/heartland';
 import { liteWanted, MapGL } from './render/glmap';
-import { autoLevel, mapBackingScale } from './render/autoQuality';
+import { autoLevel, mapCanvasFactor } from './render/autoQuality';
 import { getSettings } from './settings/store';
 import { mapStyle } from './render/mapStyle';
 import { Map2D } from './render/map2d';
@@ -60,8 +60,6 @@ import type { UiState } from './uiState';
 export { formatCount } from './render/common';
 
 const SUPPLY_MS = 1000;
-/** Software rendering (no GPU): the map layer is drawn at this fraction of the canvas resolution (render/glmap.ts lite). */
-const LITE_GL_SCALE = 0.5;
 const SPAWN_MS = 400;
 const PALETTE_FRAMES = 12;
 
@@ -255,6 +253,7 @@ export class Renderer {
     this.buildings.reset();
     this.supply.reset();
     this.deposits.setGame(state);
+    this.defense.newGame();
     this.units.reset(map.width);
     this.fronts.reset(map.width, this.feed);
     this.treatyLines.reset(map.width, this.feed);
@@ -660,7 +659,7 @@ export class Renderer {
       // the light map (software rendering) is drawn at half resolution and stretched: a quarter of the work; on a
       // high-resolution screen Map sharpness (and Auto quality) may draw the map's own canvas at fewer pixels per CSS px
       // (render/autoQuality.ts mapBackingScale); the overlay with the names, units and markers stays at full resolution
-      const k = this.gl?.lite ? LITE_GL_SCALE : mapBackingScale(dpr) / dpr;
+      const k = mapCanvasFactor(dpr, this.gl?.lite ?? false);
       const gw = Math.max(1, Math.round(this.canvas.width * k));
       const gh = Math.max(1, Math.round(this.canvas.height * k));
       if (this.glCanvas.width !== gw) this.glCanvas.width = gw;

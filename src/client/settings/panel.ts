@@ -243,8 +243,8 @@ export class SettingsPanel {
     this.syncs.push(() => {
       sharp.set(getSettings().mapSharpness);
       const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
-      const here = dpr > 1 ? `This screen has ${Math.round(dpr * 100) / 100} pixels for every normal one.` : 'This screen is not high resolution, so all three look the same here.';
-      setText(sharpNote, `For high-resolution screens. Sharpest draws the map with every screen pixel. Faster draws it with fewer pixels, a little softer, which keeps the game smooth on a slow graphics card. Names, units, text and buttons stay sharp. Auto starts at Sharpest and steps down while the game runs slowly (with Graphics quality on Auto). ${here}`);
+      const here = dpr > 1 ? `This screen: high resolution (${Math.round(dpr * 100) / 100}x).` : 'This screen is not high resolution, so all three look the same here.';
+      setText(sharpNote, `Sharpest uses every pixel of a high-resolution screen. Faster draws the map a little softer and runs smoother on a slow graphics card. Names, units, text and buttons stay sharp either way. Auto starts sharp and turns softer only if the game runs slowly (needs Graphics quality: Auto). ${here}`);
     });
 
     // day and night on the map (look only): off keeps it noon; the seasons always show

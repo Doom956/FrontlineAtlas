@@ -2,7 +2,7 @@
 // the same sim in lockstep (mpgame.ts): turns from the server drive the ticks, actions go out as intents.
 // First the art lab gate: an art lab build opened at #artlab shows the lab and never starts the game (artlab/gate.ts).
 import { setLookOverride, type MapLook } from './render/seasonView';
-import { autoLevel, autoQuality, forceAutoLevel, qualityIsAuto } from './render/autoQuality';
+import { AQ_MAX_LEVEL, autoLevel, autoQuality, forceAutoLevel, mapBackingScale, qualityIsAuto } from './render/autoQuality';
 import { setSettingsProbes, wireSettings } from './settings/apply';
 import './artlab/gate';
 import './styles.css';
@@ -962,7 +962,10 @@ function autoQualityFrame(cur: Session, now: number, rawDt: number, work: number
   const level = autoQuality.push(renderer.lite ? work : rawDt, now, qualityIsAuto());
   if (level !== null && level > 0 && !aqSaid) {
     aqSaid = true;
-    cur.hud?.notice('Lighter graphics on to keep the game smooth (Settings, Graphics)');
+    // the map itself gets a little softer on a high-resolution screen or the light map: say so, and where to change it
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const softer = level >= AQ_MAX_LEVEL || renderer.lite || mapBackingScale(dpr, undefined, undefined, level) < dpr;
+    cur.hud?.notice(`Lighter graphics on to keep the game smooth: ${softer ? 'the map is a little softer and ' : ''}some effects are off. Change it in Menu > Display.`);
   }
 }
 
