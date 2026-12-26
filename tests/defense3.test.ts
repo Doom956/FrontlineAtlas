@@ -7,7 +7,8 @@ import { ARSENAL_ROWS, MASTERY_TECHS } from '../src/sim/arsenal';
 import { markBuildingsChanged } from '../src/sim/buildings';
 import { ANTI_RADAR, ATOM_SILO_SLOTS, COUNTER, CRUISE, STEALTH, TICKS_PER_SECOND, UNITS } from '../src/sim/config';
 import { tileFightCost, updateAttacks } from '../src/sim/combat';
-import { counterBlock, counterMeter, shelterPreview } from '../src/sim/counter';
+import { counterActive, counterBleed, counterBlock, counterMeter, shelterPreview } from '../src/sim/counter';
+import { counterInfo } from '../src/client/counterUi';
 import { antiRadarReason, updateAntiRadar } from '../src/sim/antiRadar';
 import { hashState } from '../src/sim/hash';
 import { computeCoastAndLand } from '../src/sim/mapgen';
@@ -141,6 +142,29 @@ describe('Counteroffensive', () => {
     expect(tileFightCost(s, 2, troops, 1, tile).loss).toBeCloseTo(before, 6);
   });
 
+  it('a second nation bleeding on your forts does not move the running push; the meter fills for the next one', () => {
+    const s = makeFlatGame(160, 40, 3, { human: true, seed: 7 });
+    claimRect(s, 1, 0, 0, 79, 39);
+    claimRect(s, 2, 80, 0, 119, 39);
+    claimRect(s, 3, 120, 0, 159, 39);
+    give(s, 2, 'fortification', 'defenseMastery');
+    addBuilding(s, 'fort', 2, at(s, 86, 20), 2);
+    s.players[2].troops = { infantry: 60000, armor: 0, artillery: 0 };
+    s.players[2].counterMeter = 1;
+    s.players[2].counterFoe = 1;
+    expect(applyAction(s, 2, { type: 'counteroffensive' }).ok).toBe(true);
+    counterBleed(s, 2, 3, 2000, true);
+    expect(counterActive(s, 2, 1)).toBe(true);
+    expect(counterActive(s, 2, 3)).toBe(false);
+    expect(s.players[2].counterFoe).toBe(3);
+    const filled = counterMeter(s, 2);
+    expect(filled).toBeGreaterThan(0);
+    counterBleed(s, 2, 1, 2000, true); // the pushed nation: no refill, even after another one bled
+    expect(counterMeter(s, 2)).toBe(filled);
+    expect(s.players[2].counterFoe).toBe(3);
+    expect(counterInfo(s, s.players[2]).line).toContain(`under way against ${s.players[1].name}:`);
+  });
+
   it('meter, foe and window are hashed', () => {
     const { s } = fortGame();
     const h0 = hashState(s);
@@ -151,7 +175,10 @@ describe('Counteroffensive', () => {
     const h2 = hashState(s);
     expect(h2).not.toBe(h1);
     s.players[2].counterUntil = 99;
-    expect(hashState(s)).not.toBe(h2);
+    const h3 = hashState(s);
+    expect(h3).not.toBe(h2);
+    s.players[2].counterPushFoe = 1;
+    expect(hashState(s)).not.toBe(h3);
   });
 });
 

@@ -38,8 +38,9 @@ export function counterInfo(state: GameState, me: Player): CounterInfo {
   const n = formatCount(t.infantry + t.armor + t.artillery);
   const push = `${Math.round(COUNTER.troopShare * 100)}% of your troops at home (${n}) and your idle tank divisions near a Fort push out, ${Math.round((COUNTER.speedMul - 1) * 100)}% faster and losing ${Math.round((1 - COUNTER.lossMul) * 100)}% fewer troops for ${COUNTER.seconds} s`;
   if (out.running > 0) {
+    const pushed = me.counterPushFoe ? state.players[me.counterPushFoe] : undefined;
     out.chip = `Counter ${out.running} s`;
-    out.line = `Counteroffensive under way against ${foe?.name ?? 'the attacker'}: ${out.running} s left`;
+    out.line = `Counteroffensive under way against ${pushed?.name ?? 'the attacker'}: ${out.running} s left`;
   } else if (out.full) {
     out.chip = 'Counter ready';
     out.line = `Your forts held. ${COUNTER_NAME} ready against ${foe?.name ?? 'the attacker'}: ${push}.`;

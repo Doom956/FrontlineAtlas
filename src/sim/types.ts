@@ -572,8 +572,10 @@ export interface Player {
   counterMeter?: number;
   /** Defense Mastery: the nation that last bled on this player's fortified land (the push goes at it); absent = none */
   counterFoe?: number;
-  /** Defense Mastery: tick until which the running Counteroffensive (at counterFoe) lasts; absent = none */
+  /** Defense Mastery: tick until which the running Counteroffensive (at counterPushFoe) lasts; absent = none */
   counterUntil?: number;
+  /** Defense Mastery: the nation the last launched Counteroffensive went at (counterFoe moves on, this does not) */
+  counterPushFoe?: number;
   /** Anti-radar Missiles (antiRadar.ts): escort mode on (missiles answer SAMs that shoot at this player's planes); absent = off */
   antiRadarEscort?: boolean;
   embargoes: number[]; // player ids this player refuses to trade with

@@ -220,7 +220,7 @@ describe('Naval Mines', () => {
   });
 
   it('invasions sailing through a minefield lose troops; an escort sweeps a lane', () => {
-    const lossOf = (escort: boolean, mines: boolean): number => {
+    const lossOf = (escort: boolean, mines: boolean, destroyerBehind = false): number => {
       const s = seaGame();
       if (mines) give(s, 1, 'navalMines');
       addBuilding(s, 'port', 1, at(s, 29, 30));
@@ -228,6 +228,7 @@ describe('Naval Mines', () => {
       for (let x = 69; x >= 30; x--) u.path.push(at(s, x, 30));
       u.pathPos = u.path.length;
       if (escort) spawnWarshipAt(s, 2, at(s, 70, 30), at(s, 32, 31));
+      if (destroyerBehind) spawnWarshipAt(s, 2, at(s, 70, 30), at(s, 32, 29)).variant = 'destroyer';
       return mineLandingLoss(s, u);
     };
     expect(lossOf(false, false)).toBe(0);
@@ -236,6 +237,7 @@ describe('Naval Mines', () => {
     expect(bare).toBeGreaterThan(10000 * 0.2);
     expect(bare).toBeLessThanOrEqual(10000 * SPECIALS.mineTransportMaxLoss + 1e-6);
     expect(lossOf(true, true)).toBeCloseTo(bare * SPECIALS.mineEscortMul, 3);
+    expect(lossOf(true, true, true)).toBe(0); // a destroyer sweeps even when an ordinary warship is listed first
   });
 });
 
