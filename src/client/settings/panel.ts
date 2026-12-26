@@ -31,6 +31,8 @@ export interface GameplayHooks {
   restartGuide(): void;
   /** what Restart guide does here (shown under it) */
   restartNote: string;
+  /** set when there is no guide here (a tutorial): the guide controls are off and say this */
+  guideOffNote?: string;
   /** online games: the chat on/off switch */
   chat?: { on(): boolean; set(on: boolean): void };
 }
@@ -267,13 +269,15 @@ export class SettingsPanel {
       g.setAdvisor(v === 'on');
       this.sync();
     }, 'advisor-toggle');
-    sec.append(field('Advisor', adv.el, 'The advisor line above the command bar suggests a useful next step.'));
+    const advNote = g.guideOffNote ? 'The advisor is hidden during tutorials. Your pick applies from your next normal game.' : 'The advisor line above the command bar suggests a useful next step.';
+    sec.append(field('Advisor', adv.el, advNote));
     this.syncs.push(() => adv.set(g.advisorOn() ? 'on' : 'off'));
     const guide = choice([{ v: 'on', label: 'Guide on' }, { v: 'off', label: 'Guide off' }], (v) => {
       g.setGuide(v === 'on');
       this.sync();
     }, 'guide-toggle');
-    sec.append(field('Guide', guide.el, 'The guide bar walks you through your first game and explains new things once.'));
+    for (const b of guide.buttons) b.disabled = !!g.guideOffNote;
+    sec.append(field('Guide', guide.el, g.guideOffNote ?? 'The guide bar walks you through your first game and explains new things once.'));
     this.syncs.push(() => guide.set(g.guideOn() ? 'on' : 'off'));
     // the new-player pass (hud/newPlayer.ts): controls appear when useful, for the first 3 finished games
     const all = choice([{ v: 'on', label: 'Show all controls' }, { v: 'off', label: 'One by one' }], (v) => {
@@ -290,6 +294,9 @@ export class SettingsPanel {
       setText(said, g.restartNote);
     }, 'help');
     restart.dataset.test = 'guide-restart';
+    restart.disabled = !!g.guideOffNote;
+    // the reason sits right under the greyed button too (another setting is between it and the Guide switch)
+    if (g.guideOffNote) setText(said, g.guideOffNote);
     sec.append(restart, said);
     if (g.chat) {
       const chat = g.chat;

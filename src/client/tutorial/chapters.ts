@@ -534,6 +534,10 @@ export const SEASONS_CHAPTER: TutorialChapter = {
         topUp(api, { troops: 9000 });
         api.weaken(api.player('foe'), 1500);
       },
+      // a player who waits gets summer again: the step cannot be finished in any other season
+      keep: (api, s) => {
+        if (seasonAt(s).season !== 'summer') tutorialSetSeason(api.state(), 1, SEASON_INTO);
+      },
       done: (s, me) => seasonAt(s).season === 'summer' && attacking(s, me, tutorialPlayer(s, 'foe')),
     },
   ],

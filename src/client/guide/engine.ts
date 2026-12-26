@@ -79,6 +79,8 @@ export interface GuidePrefs {
   openingDone: boolean;
   /** ids of the tips shown (ever) */
   tips: string[];
+  /** Restart guide was pressed: the opening runs even for a player who finished the Basics tutorial, until done once */
+  asked?: boolean;
 }
 
 export interface GuideView {
@@ -115,6 +117,7 @@ export function loadGuidePrefs(): GuidePrefs {
       out.on = v.on !== false;
       out.openingDone = v.openingDone === true;
       if (Array.isArray(v.tips)) out.tips = v.tips.filter((x): x is string => typeof x === 'string');
+      if (v.asked === true) out.asked = true;
     } else if (st?.getItem(LEGACY_TUTORIAL_KEY) === 'done') out.openingDone = true;
   } catch {
     /* blocked or broken: defaults */
@@ -128,6 +131,11 @@ export function saveGuidePrefs(p: GuidePrefs): void {
   } catch {
     /* storage blocked: lasts for this page only */
   }
+}
+
+/** What Restart guide saves: on, the opening from its first step, every tip again. */
+export function restartedGuidePrefs(): GuidePrefs {
+  return { on: true, openingDone: false, tips: [], asked: true };
 }
 
 // ------------------------------------------------------------------------------------------------ engine
@@ -168,7 +176,7 @@ export class GuideEngine {
     opts: GuideOptions = {},
   ) {
     this.prefs = loadGuidePrefs();
-    if (opts.skipOpening) this.prefs.openingDone = true;
+    if (opts.skipOpening && !this.prefs.asked) this.prefs.openingDone = true;
     this.tipById = new Map(tips.map((t) => [t.id, t]));
   }
 
@@ -271,7 +279,7 @@ export class GuideEngine {
 
   /** Restart guide: on, the opening from its first step, every tip again. */
   restart(): void {
-    this.prefs = { on: true, openingDone: false, tips: [] };
+    this.prefs = restartedGuidePrefs();
     saveGuidePrefs(this.prefs);
     this.i = 0;
     this.mem = null;
@@ -383,6 +391,7 @@ export class GuideEngine {
     this.shownKey = '';
     if (this.i >= this.opening.length && !this.prefs.openingDone) {
       this.prefs.openingDone = true;
+      delete this.prefs.asked;
       saveGuidePrefs(this.prefs);
       this.sinceTip = 0;
     }

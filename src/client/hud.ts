@@ -358,6 +358,7 @@ export class Hud {
           this.guide?.restart();
           this.drawer.hide();
         },
+        guideOffNote: hudOpts.tutorial ? 'Off during tutorials: the tutorial card guides you.' : undefined,
         leave: () => this.onMenu(),
         saves: !!hudOpts.saves,
         chat: hudOpts.chat ? { on: () => chatEnabled(), set: (on) => setChatEnabled(on) } : undefined,

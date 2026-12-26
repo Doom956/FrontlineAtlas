@@ -79,6 +79,7 @@
 .set-sec .wr-btn.wide {
   margin-top: 8px;
 }
+.set-sec .segc-b:disabled,
 .set-sec .wr-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

@@ -1124,6 +1124,8 @@ export interface SettingsHooks {
   guideOn(): boolean;
   setGuide(on: boolean): void;
   restartGuide(): void;
+  /** set in a tutorial, which has no guide: the guide controls are off and say this */
+  guideOffNote?: string;
   leave(): void;
   /** single player with autosave: a note under Leave says the game is kept */
   saves?: boolean;
@@ -1151,6 +1153,7 @@ export class SettingsPage implements DrawerPage {
         setGuide: (on) => hooks.setGuide(on),
         restartGuide: () => hooks.restartGuide(),
         restartNote: 'The guide starts again from its first step.',
+        guideOffNote: hooks.guideOffNote,
         chat: hooks.chat,
       },
       displayExtra: (sec, sync) => {
