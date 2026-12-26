@@ -23,7 +23,7 @@ import { computeCoastAndLand } from '../src/sim/mapgen';
 import { arsenalPrice } from '../src/sim/procurement';
 import { newId } from '../src/sim/state';
 import { stealthRevealedTo } from '../src/sim/stealthSight';
-import { techStatus, techStatusReason } from '../src/sim/techtree';
+import { interceptByCarriers, techStatus, techStatusReason } from '../src/sim/techtree';
 import { shotDown, updateUnits } from '../src/sim/units';
 import { Terrain, type Building, type BuildingType, type GameState, type TechId, type Unit } from '../src/sim/types';
 import { claimRect, makeFlatGame } from './helpers';
@@ -161,6 +161,17 @@ describe('Tracking Radar', () => {
     shotDown(s, u, 2, 'SAM site');
     expect(s.players[1].stealthReady).toBe(s.tick + STEALTH.lostCooldownSeconds * TICKS_PER_SECOND);
     expect(STEALTH.lostCooldownSeconds).toBeGreaterThanOrEqual(150);
+  });
+
+  it('shot down by carrier fighters, the next one waits just as long', () => {
+    const { s } = radarGame();
+    const carrier = unit(s, 'warship', 2, 80, 20, { variant: 'carrier' });
+    const u = unit(s, 'stealthBomber', 1, 82, 20, { hp: 1, targetOwner: 2, radarSeen: [2] });
+    s.players[1].stealthReady = s.tick + 10;
+    war(s, 1, 2);
+    interceptByCarriers(s, [u], [carrier, u]);
+    expect(u.hp).toBe(0);
+    expect(s.players[1].stealthReady).toBe(s.tick + STEALTH.lostCooldownSeconds * TICKS_PER_SECOND);
   });
 
   it('radarLock and radarSeen are hashed', () => {

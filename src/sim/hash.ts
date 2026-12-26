@@ -171,10 +171,11 @@ export function hashState(state: GameState): number {
     h = mixFloat(h, p.armyMix.artillery);
     h = mixInt(h, p.barrageReadyTick);
     if (p.stealthReady !== undefined) h = mixInt(h, p.stealthReady ^ 0x5e17b0d1); // stealth bomber recharge (units.ts launchStealth)
-    // Defense Mastery (counter.ts): the Counteroffensive meter, its foe and window
+    // Defense Mastery (counter.ts): the Counteroffensive meter, its foe, window and pushed nation
     if (p.counterMeter !== undefined) h = mixFloat(mixInt(h, 0x434d54), p.counterMeter);
     if (p.counterFoe !== undefined) h = mixInt(mixInt(h, 0x434654), p.counterFoe);
     if (p.counterUntil !== undefined) h = mixInt(mixInt(h, 0x435554), p.counterUntil);
+    if (p.counterPushFoe !== undefined) h = mixInt(mixInt(h, 0x435046), p.counterPushFoe);
     h = mixStr(h, p.researching);
     h = mixFloat(h, p.researchProgress);
     // Arsenal orders (procurement.ts).

@@ -260,8 +260,8 @@ export function isMinedFor(state: GameState, t: number, owner: number): boolean 
 /**
  * Invasion through a minefield (units.landTransport, before the troops land): the transport loses
  * mineTransportLossPerTile of its troops per tile of its route inside a minefield of a nation hostile to it (capped
- * at mineTransportMaxLoss), x mineEscortMul when an own warship is within mineSweepRadius of the landing. Returns the
- * troops lost.
+ * at mineTransportMaxLoss), x mineEscortMul when an own warship is within mineSweepRadius of the landing, nothing when
+ * one of those is a destroyer. Returns the troops lost.
  */
 export function mineLandingLoss(state: GameState, u: Unit): number {
   if (u.type !== 'transport' || !u.path.length) return 0;
@@ -280,13 +280,17 @@ export function mineLandingLoss(state: GameState, u: Unit): number {
   if (!mined) return 0;
   let share = Math.min(S.mineTransportMaxLoss, S.mineTransportLossPerTile * mined);
   const r2 = S.mineSweepRadius * S.mineSweepRadius;
+  let escort = 1;
   for (const s of state.units) {
     if (s.owner !== u.owner || s.hp <= 0 || !isWarshipLike(s)) continue;
-    if ((s.x - u.x) * (s.x - u.x) + (s.y - u.y) * (s.y - u.y) <= r2) {
-      share *= isMineSweeper(s) ? 0 : S.mineEscortMul;
+    if ((s.x - u.x) * (s.x - u.x) + (s.y - u.y) * (s.y - u.y) > r2) continue;
+    if (isMineSweeper(s)) {
+      escort = 0; // a destroyer anywhere in reach sweeps the whole lane
       break;
     }
+    escort = S.mineEscortMul;
   }
+  share *= escort;
   const lost = bleed(state, u, share, by);
   if (lost >= 1) {
     const p = state.players[u.owner];

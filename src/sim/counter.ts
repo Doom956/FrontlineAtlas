@@ -5,7 +5,8 @@
 // covers (fortified land, buildings.isFortified) fills your meter (Player.counterMeter, 0..1) by
 //   loss / max(COUNTER.fillMin, COUNTER.fillShare x your whole army)
 // and one that runs dry or is stopped there adds COUNTER.failBonus (combat.ts stepAttack, tanks.ts stepSpearhead call
-// counterBleed). The nation that bled last is the one you strike back at (Player.counterFoe). Full meter: Action
+// counterBleed). The nation that bled last is the one you strike back at (Player.counterFoe); a running push stays on the
+// nation it was launched at (Player.counterPushFoe), whoever bleeds meanwhile. Full meter: Action
 // counteroffensive sends COUNTER.troopShare of your home troops at that nation along your shared border (an ordinary
 // combat.ts attack, focused next to the Fort nearest to it) and drives your idle tank divisions near a Fort into a
 // spearhead there; for COUNTER.seconds every attack and spearhead of yours on that nation runs COUNTER.speedMul x
@@ -55,7 +56,7 @@ export function counterSecondsLeft(state: GameState, pid: number): number {
 export function counterActive(state: GameState, pid: number, foe: number): boolean {
   if (pid <= 0 || foe <= 0) return false;
   const p = state.players[pid];
-  return !!p && p.counterFoe === foe && (p.counterUntil ?? 0) > state.tick;
+  return !!p && p.counterPushFoe === foe && (p.counterUntil ?? 0) > state.tick;
 }
 /** Front speed factor of pid's attacks and spearheads on `foe` (COUNTER.speedMul while the push runs). */
 export function counterSpeedMul(state: GameState, pid: number, foe: number): number {
@@ -82,7 +83,7 @@ export function bleedsOnForts(state: GameState, defender: number, tile: number):
 export function counterBleed(state: GameState, defender: number, attacker: number, loss: number, failed: boolean): void {
   const p = state.players[defender];
   if (!p || attacker <= 0 || attacker === defender || !p.alive) return;
-  if ((p.counterUntil ?? 0) > state.tick && p.counterFoe === attacker) return; // the push is running: no refill meanwhile
+  if ((p.counterUntil ?? 0) > state.tick && p.counterPushFoe === attacker) return; // no refill from the pushed nation meanwhile
   const before = p.counterMeter ?? 0;
   const need = Math.max(COUNTER.fillMin, COUNTER.fillShare * wholeArmy(state, defender));
   const add = Math.max(0, loss) / need + (failed ? COUNTER.failBonus : 0);
@@ -167,11 +168,15 @@ export function launchCounteroffensive(state: GameState, pid: number): ActionRes
   // the window first: the attack's first tick already runs faster and cheaper
   const until = state.tick + Math.round(COUNTER.seconds * TICKS_PER_SECOND);
   const prevUntil = p.counterUntil;
+  const prevPushFoe = p.counterPushFoe;
   p.counterUntil = until;
+  p.counterPushFoe = foe;
   const r = launchAttack(state, pid, focus.tile, counterTroops(state, pid));
   if (!r.ok) {
     if (prevUntil === undefined) delete p.counterUntil;
     else p.counterUntil = prevUntil;
+    if (prevPushFoe === undefined) delete p.counterPushFoe;
+    else p.counterPushFoe = prevPushFoe;
     return r;
   }
   p.counterMeter = 0;

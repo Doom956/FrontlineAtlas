@@ -9,6 +9,7 @@
 // The effects live here as small helpers that the sim systems call (economy, combat, buildings, units, allies), so
 // every number stays in config TECH_EFFECTS. Everything is a pure function of the state: deterministic.
 import { TECH_EFFECTS as E, TECH_GROUP_NAMES, TECH_ORDER, TECHS, TICKS_PER_SECOND } from './config';
+import { stealthLost } from './defense';
 import { areAllied } from './diplomacy';
 import { atPeace, mods, researchRule } from './rules';
 import { addEvent } from './state';
@@ -327,6 +328,7 @@ export function interceptByCarriers(state: GameState, threats: readonly Unit[], 
       t.hp -= 1;
       if (t.hp <= 0) {
         t.hp = 0;
+        if (stealth) stealthLost(state, t); // the longer wait for the next one, as after any loss (defense.ts)
         const aboard = t.troops.infantry + t.troops.armor + t.troops.artillery;
         if (aboard > 0) {
           state.players[t.owner].stats.troopsLost += aboard;

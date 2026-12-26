@@ -670,7 +670,9 @@ other root and everything after it lock together ("You chose Destroyers; Carrier
     Counteroffensive: every troop an enemy attack (combat.ts stepAttack) or spearhead (tanks.ts) loses taking a tile
     a working Fort of yours covers (`buildings.isFortified`) fills `Player.counterMeter` (hashed) by loss / max(`fillMin`
     4000, `fillShare` 0.4 x your whole army); one that runs dry or is stopped by a fort there adds `failBonus` 0.2. The
-    nation that bled last is `Player.counterFoe` (hashed); no refill from it while a push at it runs. Full: Action
+    nation that bled last is `Player.counterFoe` (hashed). A launched push stays on its nation
+    (`Player.counterPushFoe`, hashed) until it ends: no refill from that nation meanwhile, others still fill the meter
+    and name the next target. Full: Action
     `counteroffensive {}` (Counter in the bottom bar, Counteroffensive on Fort cards; disabled with the reason, e.g.
     "Meter 60%: it fills when enemy attacks bleed on your fortified land") sends `troopShare` 0.4 of every troop type
     at home as an ordinary attack at that nation, focused on its border tile nearest to one of your working Forts, and
