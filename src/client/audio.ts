@@ -1013,6 +1013,7 @@ export class AudioManager {
       for (const e of state.events) this.seenEvents.add(e);
       for (const e of state.effects) this.seenEffects.add(e);
       this.ears.reset(state);
+      this.stopLoops();
       return;
     }
     try {
@@ -1132,6 +1133,13 @@ export class AudioManager {
     } catch {
       /* never break the game loop */
     }
+  }
+
+  /** Ends what keeps sounding by itself (the gunfire bed): call when the game on screen is left or not heard. */
+  stopLoops(): void {
+    this.heat = 0;
+    this.bedTarget = 0;
+    this.stopBed();
   }
 
   /** Stops everything and releases the AudioContext. The manager is a no-op afterwards. */

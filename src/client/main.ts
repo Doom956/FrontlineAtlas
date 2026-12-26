@@ -562,6 +562,7 @@ const menu = new Menu(app, {
 function endSession(): void {
   broadcast.setView(null);
   spLink.stop();
+  audio?.stopLoops();
   if (!session) return;
   session.cleanupInput();
   session.tutorial?.destroy();
