@@ -53,6 +53,8 @@ interface Page {
 
 export class SpriteAtlas {
   private pages: Page[] = [];
+  /** the page being filled */
+  private cur = 0;
   private shelfX = 0;
   private shelfY = 0;
   private shelfH = 0;
@@ -119,12 +121,15 @@ export class SpriteAtlas {
     return this.store(key, spot, W, H, ox, oy);
   }
 
-  /** Forgets every picture (the pages are kept and reused). */
+  /** Forgets every picture (the pages are kept and refilled from the first). An entry still held draws nothing. */
   clear(): void {
     for (const p of this.pages) p.ctx.clearRect(0, 0, this.pageSize, this.pageSize);
     this.shelfX = 0;
     this.shelfY = 0;
     this.shelfH = 0;
+    this.cur = 0;
+    // its place gets another picture, so an entry kept by a caller is emptied (w 0: drawImage paints nothing)
+    for (const e of this.entries.values()) if (e) e.w = e.h = 0;
     this.entries.clear();
   }
 
@@ -148,29 +153,28 @@ export class SpriteAtlas {
       this.shelfY += this.shelfH + 1;
       this.shelfH = 0;
     }
-    let pi = this.pages.length - 1;
-    if (pi < 0 || this.shelfY + h + 1 > P) {
-      if (this.pages.length >= this.maxPages) {
-        // every page is full: start over (the visible sprites bake again over the next frames)
-        this.clear();
-        atlasStats.resets++;
-        pi = 0;
-      } else {
-        const c = makeCanvas(P, P);
-        const ctx = c.getContext('2d');
-        if (!ctx) return null;
-        this.pages.push({ c, ctx });
-        pi = this.pages.length - 1;
-        this.shelfX = 0;
-        this.shelfY = 0;
-        this.shelfH = 0;
-      }
+    if (this.shelfY + h + 1 > P) {
+      this.cur++;
+      this.shelfX = 0;
+      this.shelfY = 0;
+      this.shelfH = 0;
+    }
+    if (this.cur >= this.maxPages) {
+      // every page is full: start over (the visible sprites bake again over the next frames)
+      this.clear();
+      atlasStats.resets++;
+    }
+    if (!this.pages[this.cur]) {
+      const c = makeCanvas(P, P);
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      this.pages[this.cur] = { c, ctx };
     }
     const x = this.shelfX;
     const y = this.shelfY;
     this.shelfX += w + 1;
     this.shelfH = Math.max(this.shelfH, h);
-    return { page: this.pages[pi], x, y };
+    return { page: this.pages[this.cur], x, y };
   }
 }
 

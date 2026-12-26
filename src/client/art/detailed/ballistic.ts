@@ -370,7 +370,10 @@ export function drawBallistic(ctx: CanvasRenderingContext2D, b: BallisticDraw, m
   if (ph.burn) flame(ctx, b, F, nx, ny, still, A, 0);
   const step = F.step;
   const facing = facingIndex(F.th, F.n);
-  const body = baked(`${b.kind}|${ph.body}|${step}`, () => bodyModel(b.kind, ph.body, step), facing, F.n, F.res, b.owner, BODY, ring) ?? lastBody.get(b.seed) ?? null;
+  const fresh = baked(`${b.kind}|${ph.body}|${step}`, () => bodyModel(b.kind, ph.body, step), facing, F.n, F.res, b.owner, BODY, ring);
+  // an older picture is no use once its atlas has started over (w 0)
+  const last = lastBody.get(b.seed);
+  const body = fresh ?? (last?.w ? last : null);
   if (!body) {
     ctx.globalAlpha = prevA;
     ctx.imageSmoothingEnabled = prevS;
