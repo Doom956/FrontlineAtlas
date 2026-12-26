@@ -71,7 +71,7 @@ import { airfieldVariantLine, factoryVariantLine, reconBlock, reconLabel, reconO
 import { aimStealth, STEALTH_LABEL, stealthBlock, stealthButton, stealthPriceText } from '../stealth';
 import { warshipOrderCost } from '../../sim/navy';
 import { VARIANT_NAMES } from '../../sim/variants';
-import { unitName } from '../forces';
+import { costText, unitName } from '../forces';
 import { canBuildTankDivision, tankDivisionCost, tankDivisionCount, tankDivisionLimit } from '../../sim/tanks';
 import { SettingsPanel } from '../settings/panel';
 
@@ -914,7 +914,7 @@ export class BuildingPage implements DrawerPage {
         const name = UNITS[kind].name;
         const g = ctx.state();
         const first = g ? unitCost(g, b.owner, kind) : UNITS[kind];
-        const ab = add(`${name} (${formatCount(first.gold)} gold)`, '', 'plus', () => ctx.act({ type: 'buildAircraft', airfield: tile, kind }), (ss, m, bb) => {
+        const ab = add(`${name} (${costText(first)})`, '', 'plus', () => ctx.act({ type: 'buildAircraft', airfield: tile, kind }), (ss, m, bb) => {
           const u = unitCost(ss, m.id, kind);
           return bb.buildLeft > 0 ? 'Still being built' : bb.bombers + bb.fighters >= aircraftCap(bb) ? 'Airfield is full' : m.gold < u.gold ? 'Not enough gold' : m.iron < u.iron ? 'Not enough iron' : m.oil < u.oil ? 'Not enough oil' : '';
         });
@@ -1020,8 +1020,8 @@ export class BuildingPage implements DrawerPage {
       actions.before(note);
       this.upd.push((ss, m, bb) => setText(note, bb.buildLeft > 0 ? '' : `${tankDivisionCount(ss, m.id)} of ${tankDivisionLimit(ss, m.id)} tank divisions. ${factoryVariantLine(ss, m)} A division is commandable: set it to Support front and it breaks through weak spots by itself.`.replace('  ', ' ')));
       const g0 = ctx.state();
-      const price = g0 ? formatCount(tankDivisionCost(g0, b.owner).gold) : '';
-      add(`Tank division (${price} gold)`, '', 'plus', () => ctx.act({ type: 'buildTankDivision', tile }), (ss, m, bb) => {
+      const price = g0 ? costText(tankDivisionCost(g0, b.owner)) : '';
+      add(price ? `Tank division (${price})` : 'Tank division', '', 'plus', () => ctx.act({ type: 'buildTankDivision', tile }), (ss, m, bb) => {
         if (bb.buildLeft > 0) return 'Still being built';
         const r = canBuildTankDivision(ss, m.id, tile);
         if (r.ok) return '';
@@ -1042,7 +1042,7 @@ export class BuildingPage implements DrawerPage {
       for (const kind of ['rocket', 'atomBomb'] as const) {
         if (kind === 'atomBomb' && !allowedNow('atomBomb')) continue;
         const u = UNITS[kind];
-        add(`${u.name} (${formatCount(u.gold)} gold)`, 'danger', kind === 'rocket' ? 'rocket' : 'icbm', () => (ctx.ui.mode = { kind: 'missile', silo: tile, missile: kind }), (_ss, m, bb) =>
+        add(`${u.name} (${costText(u)})`, 'danger', kind === 'rocket' ? 'rocket' : 'icbm', () => (ctx.ui.mode = { kind: 'missile', silo: tile, missile: kind }), (_ss, m, bb) =>
           u.tech && !hasTech(m, u.tech) ? techFirst(u.tech) : bb.buildLeft > 0 ? 'Still being built' : chargesReady(bb) <= 0 ? 'Reloading' : m.gold < u.gold ? 'Not enough gold' : m.iron < u.iron ? 'Not enough iron' : m.oil < u.oil ? 'Not enough oil' : '',
         ).dataset.test = `order-${kind}`;
       }
@@ -1066,7 +1066,7 @@ export class BuildingPage implements DrawerPage {
     if (b.type === 'port') {
       // one button per ship of the chosen Navy path (hud/variantOrders.ts); the standard warship before a pick
       if (allowedNow('warship')) for (const o of warshipOptions(s, me)) {
-        const x = add(`${o.label} (${formatCount(o.gold)} gold)`, '', 'warship', () => warshipClickMode(ctx, o.variant), (ss, m, bb) => {
+        const x = add(`${o.label} (${costText(warshipOrderCost(s, me.id, o.variant))})`, '', 'warship', () => warshipClickMode(ctx, o.variant), (ss, m, bb) => {
           const u = warshipOrderCost(ss, m.id, o.variant);
           return !hasTech(m, 'navigation') ? techFirst('navigation') : bb.buildLeft > 0 ? 'Still being built' : m.gold < u.gold ? 'Not enough gold' : m.iron < u.iron ? 'Not enough iron' : m.oil < u.oil ? 'Not enough oil' : '';
         });

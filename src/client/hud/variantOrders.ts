@@ -6,6 +6,7 @@
 //   Airfield  a line naming the bomber type of the Air path, and a "Recon flight" order once Recon Planes is
 //             researched (TargetMode 'recon': the next click is where the plane flies; Action reconFlight).
 import { ARSENAL, UNITS } from '../../sim/config';
+import { costText } from '../forces';
 import { warshipOrderCost } from '../../sim/navy';
 import { hasTech } from '../../sim/tech';
 import type { Building, GameState, NavalVariant, Player } from '../../sim/types';
@@ -62,7 +63,7 @@ export function reconBlock(s: GameState, me: Player, b: Building): string {
 }
 /** Recon button label with its price and reach. */
 export function reconLabel(b: Building): string {
-  return `Recon flight (${UNITS.reconPlane.gold} gold, ${reconRange(b)} tiles)`;
+  return `Recon flight (${costText(UNITS.reconPlane)}, ${reconRange(b)} tiles)`;
 }
 /** The reconFlight action for a click, or why not. */
 export function reconClickAction(s: GameState, me: number, airfield: number, tile: number): { type: 'reconFlight'; airfield: number; tile: number } | string {

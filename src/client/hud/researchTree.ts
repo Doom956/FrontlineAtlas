@@ -45,7 +45,7 @@ export const ARSENAL_TECH_LINE: Partial<Record<TechId, string>> = {
   mechInfantry: 'Land your spearheads take holds',
   reconPlanes: 'Reveal armies, doctrines, buildings',
   navalMastery: 'Veteran fleets, +2 ships, cruise missiles',
-  armorMastery: 'Encirclements trap bigger pockets',
+  armorMastery: 'Breakthrough order; bigger encirclements',
   airMastery: 'Wings +50% bombers, a stealth bomber',
   amphibiousTanks: 'Divisions cross straits and rivers',
   earlyWarning: 'Spot submarines and planes sooner',
@@ -57,7 +57,7 @@ export const ARSENAL_TECH_LINE: Partial<Record<TechId, string>> = {
   trackingRadar: 'SAMs spot stealth bombers after 3 s',
   coastalBatteries: 'Ports, coastal forts fire at enemy ships',
   antiRadar: 'Missiles knock out SAMs whose radar is on',
-  defenseMastery: 'Counteroffensive; atom-proof fort shelters',
+  defenseMastery: 'Counteroffensive; forts halve atom bomb damage',
 };
 
 /** One line per tech on what it gives (the config description has the numbers; it shows in the footer). */
