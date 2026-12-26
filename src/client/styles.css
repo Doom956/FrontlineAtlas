@@ -2899,6 +2899,11 @@ button.ev:hover {
 }
 .bacts .wr-btn {
   justify-content: flex-start;
+  /* a price in gold, iron and oil wraps on a narrow phone instead of running out of the card */
+  white-space: normal;
+  text-align: left;
+  line-height: 16px;
+  padding-block: 4px;
 }
 
 /* ---------------------------------------------------------------- top centre: toasts, spawn bar, mode chip */

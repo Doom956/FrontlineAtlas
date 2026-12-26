@@ -50,7 +50,7 @@ export const UNIT_TEXT: Record<SpecialId, UnitText> = {
     name: 'Warship',
     icon: 'warship',
     what: `Placed on any water your ports reach. Sinks enemy ships within ${WARSHIP_RANGE} tiles; at war it shells enemy coast within ${SHELL_RANGE_TILES} and backs attacks within ${NAVY_SUPPORT_RANGE}.`,
-    counter: 'Only other warships sink it.',
+    counter: 'Enemy warships, cruise missiles, naval mines and Coastal Batteries can sink it.',
     unlock: 'Build a Port, then buy Navigation (Arsenal)',
   },
   transport: {
@@ -125,7 +125,11 @@ function orderCost(state: GameState, pid: number, type: UnitType): { gold: numbe
 }
 
 export function priceText(type: UnitType, state?: GameState, pid?: number): string {
-  const u = state && pid !== undefined ? orderCost(state, pid, type) : UNITS[type];
+  return costText(state && pid !== undefined ? orderCost(state, pid, type) : UNITS[type]);
+}
+
+/** A price with units, zeros left out: "500 gold, 30 iron, 40 oil". */
+export function costText(u: { gold: number; iron: number; oil: number }): string {
   return [`${formatCount(u.gold)} gold`, u.iron ? `${formatCount(u.iron)} iron` : '', u.oil ? `${formatCount(u.oil)} oil` : ''].filter(Boolean).join(', ');
 }
 
