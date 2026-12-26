@@ -143,7 +143,7 @@ function finished(state: GameState, me: Player, type: 'airfield' | 'silo' | 'ars
 function building(state: GameState, me: Player, type: 'airfield' | 'silo' | 'arsenal'): boolean {
   return buildingsOf(state, me.id, type).length > 0;
 }
-function payLine(me: Player, type: UnitType, state?: GameState): string {
+export function payLine(me: Player, type: UnitType, state?: GameState): string {
   const u = state ? unitCost(state, me.id, type) : UNITS[type];
   const miss: string[] = [];
   if (me.gold < u.gold) miss.push(`${formatCount(u.gold)} gold`);

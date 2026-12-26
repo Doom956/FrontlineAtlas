@@ -511,8 +511,8 @@ function beginWatchSession(game: WatchGame, nation: string): void {
   const live = game.caughtUp;
   if (watchCtl) watchCtl.live = live;
   session.ui.toast = live
-    ? { text: `Watching ${nation || 'a single-player game'}`, until: performance.now() + TOAST_MS }
-    : { text: `Catching up… ${Math.round(game.progress * 100)}%`, until: performance.now() + TOAST_MS };
+    ? { text: `Watching ${nation || 'a single-player game'}`, until: performance.now() + TOAST_MS, kind: 'info', key: 'catchup' }
+    : { text: `Catching up… ${Math.round(game.progress * 100)}%`, until: performance.now() + TOAST_MS, kind: 'info', key: 'catchup' };
 }
 
 /** Stop watching (the owner's button): tell the server and go back to the menu. */
@@ -879,7 +879,7 @@ async function continueSaved(): Promise<void> {
     // what happened before the save is history, not news
     session?.hud?.skipEvents(state);
     audio?.skipTo(state);
-    if (session) session.ui.toast = { text: 'Game loaded', until: performance.now() + TOAST_MS };
+    if (session) session.ui.toast = { text: 'Game loaded', until: performance.now() + TOAST_MS, kind: 'info' };
     lastLoad = { tick: state.tick, hash: hashState(state), checked: replay.checked, matched };
   }
 }
@@ -1007,12 +1007,12 @@ function frame(now: number): void {
         // the history before we caught up is not news; show how far the rebuild has fast-forwarded (a long game)
         s.hud?.skipEvents(s.state);
         audio?.skipTo(s.state);
-        s.ui.toast = { text: `Catching up… ${Math.round(s.watch.progress * 100)}%`, until: now + 2 * STEP_MS };
+        s.ui.toast = { text: `Catching up… ${Math.round(s.watch.progress * 100)}%`, until: now + 2 * STEP_MS, kind: 'info', key: 'catchup' };
         if (watchCtl) watchCtl.live = false;
       } else if (watchCtl && !watchCtl.live) {
         // caught up to live for the first time: say so, then just follow
         watchCtl.live = true;
-        s.ui.toast = { text: `Watching ${watchCtl.nation || 'a single-player game'}`, until: now + TOAST_MS };
+        s.ui.toast = { text: `Watching ${watchCtl.nation || 'a single-player game'}`, until: now + TOAST_MS, kind: 'info', key: 'catchup' };
       }
     } else if (s.human || !loadJob) {
       // real-time clock: count real ms while the player's game is running and not paused, independent of the speed setting

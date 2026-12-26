@@ -315,7 +315,7 @@ export class Hud {
     this.drawer = new Drawer(this.ctx);
     this.drawer.add(new ArmyPage(this.ctx));
     this.drawer.add(new ForcesPage(this.ctx));
-    this.drawer.add(new ResearchPage(this.ctx));
+    this.drawer.add(new ResearchPage(this.ctx, this.ac.signal));
     this.drawer.add(new DoctrinePage(this.ctx));
     this.drawer.add(new DiplomacyPage(this.ctx));
     this.events = new EventsPage(this.ctx);
@@ -771,6 +771,8 @@ export class Hud {
     this.ac.abort();
     this.admin.destroy();
     this.chat?.destroy();
+    // the guide listens on window and holds the game state
+    this.guide?.destroy();
     this.toasts.clear();
     this.alertStack.clear();
     this.el.remove();
@@ -914,7 +916,7 @@ export class Hud {
     // legacy toast channel (dispatch failures, input messages)
     if (ui.toast && ui.toast !== this.lastToast) {
       this.lastToast = ui.toast;
-      this.toasts.show({ text: ui.toast.text, kind: 'bad', ms: Math.max(1500, ui.toast.until - performance.now()) });
+      this.toasts.show({ text: ui.toast.text, kind: ui.toast.kind ?? 'bad', key: ui.toast.key, ms: Math.max(1500, ui.toast.until - performance.now()) });
     }
     this.root.classList.toggle('mm-on', ui.showMinimap);
     // phones: selecting a warship or division (its Select button in Forces, or on the map) closes the drawer, so the
