@@ -157,3 +157,28 @@ describe('online lockstep runner', () => {
     expect(resolveServerUrl({ protocol: 'file:', host: '', search: '' })).toBeNull();
   });
 });
+
+describe('online lockstep runner: after a reconnect or a reload', () => {
+  it('a kept game drops an old game-over: the host may have continued it meanwhile', async () => {
+    const mp = new MpGame(new FakeNet() as unknown as NetClient, start(2));
+    await ready(mp);
+    mp.handle({ type: 'gameOver', reason: 'finished', winner: 1, turn: 0, continuable: true });
+    expect(mp.canAct()).toBe(false);
+    mp.resumed(start(2, 5));
+    expect(mp.serverOver).toBeNull();
+    expect(mp.canAct()).toBe(true);
+  });
+
+  it('a reloaded host learns from pauseState that it may pause, start early and continue', async () => {
+    const host = new MpGame(new FakeNet() as unknown as NetClient, start(1, 5));
+    const guest = new MpGame(new FakeNet() as unknown as NetClient, start(2, 5));
+    await ready(host);
+    await ready(guest);
+    for (const mp of [host, guest]) {
+      mp.handle({ type: 'pauseState', paused: false, by: 0, host: 1 });
+      mp.handle({ type: 'gameOver', reason: 'finished', winner: 1, turn: 4, continuable: true });
+    }
+    expect([host.isPrivate, host.canStartNow, host.canPause, host.continueRole()]).toEqual([true, true, true, 'host']);
+    expect([guest.isPrivate, guest.canStartNow, guest.canPause, guest.continueRole()]).toEqual([true, false, false, 'guest']);
+  });
+});

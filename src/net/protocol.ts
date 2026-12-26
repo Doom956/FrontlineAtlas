@@ -22,8 +22,8 @@
 //   in a PRIVATE game only the host may send `setPause {paused}`; the server then stops (or restarts) sending turns,
 //   so every client freezes in sync, and tells everyone (spectators too) with `pauseState {paused, by, host}`.
 //   Others get error 'notHost'; public games have no host (error 'notAllowed'); toggling faster than once a second
-//   gets 'rateLimit'. Intents sent while paused are refused (error 'notAllowed'). A (re)joining client gets
-//   `pauseState` right after `gameStart` (and its catch-up) when the game is paused, and everyone gets one when the
+//   gets 'rateLimit'. Intents sent while paused are refused (error 'notAllowed'). A (re)joining client always gets
+//   `pauseState` right after `gameStart` (paused or not, with the current host), and everyone gets one when the
 //   host role passes on during a game. If the host stays disconnected for 60 s, the host role passes to the next
 //   connected player and a paused game resumes on its own (by = 0); a single pause lasts at most 15 minutes.
 // - Ally requests (protocol 6): `requestAllyAttack {ally, target}` and `requestAllyAid {ally}` intents (player ids).

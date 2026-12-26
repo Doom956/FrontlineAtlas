@@ -112,6 +112,8 @@ export class NetClient {
   private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private resume: (() => ResumeInfo | null) | null = null;
+  /** games left on this page (not joined again since): the server may not have heard it */
+  private leftGames = new Set<string>();
 
   constructor(
     private identity: NetIdentity,
@@ -208,12 +210,22 @@ export class NetClient {
     this.setStatus('closed');
   }
 
+  /**
+   * Leaves a game for good. Offline (or on a dead socket) the server never hears it and puts us back on the next
+   * connect: then leaveLobby is sent again and that game's gameStart is not passed on.
+   */
+  leaveGame(code: string): void {
+    this.leftGames.add(code);
+    this.send({ type: 'leaveLobby' });
+  }
+
   /** Sends a message when online; false when it could not be sent. */
   send(msg: ClientMessage): boolean {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN || (this.status !== 'online' && msg.type !== 'hello')) return false;
     try {
       ws.send(JSON.stringify(msg));
+      if (msg.type === 'joinLobby') this.leftGames.delete(msg.code); // back on purpose
       return true;
     } catch {
       return false;
@@ -320,6 +332,12 @@ export class NetClient {
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => this.ping(), PING_INTERVAL_MS);
       this.ping();
+      if (msg.resumed && this.leftGames.has(msg.resumed)) {
+        this.send({ type: 'leaveLobby' });
+        msg = { ...msg, resumed: null };
+      }
+    } else if (msg.type === 'gameStart' && this.leftGames.has(msg.code)) {
+      return;
     } else if (msg.type === 'pong') {
       if (typeof msg.t === 'number') {
         const rtt = Math.max(0, performance.now() - msg.t);
