@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import { applyAction } from '../src/sim/actions';
 import { ADMIN_OP_LIST, ADMIN_OPS, validateAdmin } from '../src/sim/admin';
 import { buildingAt, hasIntel, markBuildingsChanged } from '../src/sim/buildings';
+import { computeCoastAndLand } from '../src/sim/mapgen';
 import { TECHS, TICKS_PER_SECOND } from '../src/sim/config';
 import { areAllied } from '../src/sim/diplomacy';
 import { hashState } from '../src/sim/hash';
@@ -12,6 +13,7 @@ import { tick } from '../src/sim/sim';
 import { newId } from '../src/sim/state';
 import { Terrain } from '../src/sim/types';
 import type { Action, AdminAction, Building, GameState } from '../src/sim/types';
+import { launchParadrop, launchTransport, updateUnits } from '../src/sim/units';
 import { makeClientId, PROTOCOL_VERSION } from '../src/net/protocol';
 import type { ServerMessage } from '../src/net/protocol';
 import { AdminGate, ADMIN_MAX_FAILS } from '../server/admin';
@@ -218,6 +220,43 @@ describe('owner console: operations', () => {
       return out;
     };
     expect(run()).toEqual(run());
+  });
+});
+
+describe('god mode against landings', () => {
+  it('a transport and a paradrop at a god-mode player take nothing and come home', () => {
+    const s = makeFlatGame(140, 40, 2, { human: true, seed: 7 });
+    for (let y = 0; y < 40; y++) for (let x = 20; x < 120; x++) s.map.terrain[at(s, x, y)] = Terrain.DeepWater;
+    computeCoastAndLand(s.map);
+    claimRect(s, 1, 0, 0, 19, 39);
+    claimRect(s, 2, 120, 0, 139, 39);
+    s.players[1].gold = 1e6;
+    s.players[1].techs.push('navigation', 'flight');
+    s.players[1].oil = 1e5;
+    s.players[1].troops = { infantry: 50000, armor: 0, artillery: 0 };
+    s.players[2].troops = { infantry: 1000, armor: 0, artillery: 0 };
+    s.admin = { aiPassive: [], godMode: [2], aiFrozen: true, revealIntel: [] };
+    const af = factory(s, 1, at(s, 19, 10));
+    af.type = 'airfield';
+    af.buildLeft = 0;
+    markBuildingsChanged(s);
+    const before = s.players[2].tiles;
+    expect(launchTransport(s, 1, at(s, 19, 20), at(s, 120, 20), { infantry: 5000, armor: 0, artillery: 0 }).ok).toBe(true);
+    // the drop is short-ranged: a god-mode outpost near the airfield
+    claimRect(s, 2, 10, 0, 14, 4);
+    const res = launchParadrop(s, 1, af.tile, at(s, 12, 2), 8000);
+    expect(res.ok, res.reason).toBe(true);
+    for (let k = 0; k < 3000 && s.units.some((u) => u.hp > 0); k++) {
+      updateUnits(s);
+      s.tick++;
+    }
+    expect(s.players[2].tiles).toBe(before + 25);
+    expect(s.players[2].troops.infantry).toBe(1000);
+    expect(s.players[1].troops.infantry).toBe(50000);
+    expect(s.attacks.length).toBe(0);
+    for (const who of ['landing', 'paratroopers']) {
+      expect(s.events.some((e) => e.message === `Tester's ${who} turned back: that nation is protected. The troops came home`)).toBe(true);
+    }
   });
 });
 

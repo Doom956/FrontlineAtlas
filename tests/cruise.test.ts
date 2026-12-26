@@ -168,6 +168,21 @@ describe('cruise missile: flight, blast and reload', () => {
   });
 });
 
+describe('cruise missile: a treaty signed while it flies', () => {
+  it('an anti-ship missile leaves the new ally\'s ship alone', () => {
+    const s = game();
+    const u = ship(s, 1, 20, 40);
+    const foe = ship(s, 2, 45, 40);
+    const hp = foe.hp;
+    expect(fire(s, u, at(s, 45, 40)).ok).toBe(true);
+    expect(missiles(s)[0].chase).toBe(foe.id);
+    formAlliance(s, 1, 2);
+    fly(s, () => missiles(s).length === 0);
+    expect(missiles(s).length).toBe(0);
+    expect(foe.hp).toBe(hp);
+  });
+});
+
 describe('cruise missile: SAMs', () => {
   it('a loaded SAM shoots it down exactly like a rocket (1 hp, one shot)', () => {
     const s = game();

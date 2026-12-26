@@ -38,7 +38,7 @@ import {
   useCharge,
   watchtowerRadiusOf,
 } from './buildings';
-import { launchAttack } from './combat';
+import { landingBlock, launchAttack } from './combat';
 import {
   ATOM_CORE_RADIUS,
   ATOM_KILL_SHARE,
@@ -465,6 +465,20 @@ export function launchTransport(state: GameState, playerId: number, from: number
   return { ok: true };
 }
 
+/**
+ * The force cannot land here (combat.landingBlock: blitz-held land, a protected nation): the troops come home
+ * unharmed and an event says why. True when that happened.
+ */
+function turnedBack(state: GameState, u: Unit, troops: Troops, who: 'landing' | 'paratroopers'): boolean {
+  const owner = state.map.owner[u.target];
+  const why = owner === u.owner ? '' : landingBlock(state, owner, u.target);
+  if (!why) return false;
+  const p = state.players[u.owner];
+  for (const k of TROOP_TYPES) p.troops[k] += troops[k];
+  addEvent(state, 'info', `${p.name}'s ${who} turned back: ${why}. The troops came home`, [u.owner, owner], u.target);
+  return true;
+}
+
 /** Transport reached the water next to its landing tile. */
 function landTransport(state: GameState, u: Unit): void {
   const map = state.map;
@@ -479,6 +493,7 @@ function landTransport(state: GameState, u: Unit): void {
     for (const k of TROOP_TYPES) p.troops[k] += troops[k];
     return;
   }
+  if (turnedBack(state, u, troops, 'landing')) return;
   u.troops = troops;
   mineLandingLoss(state, u); // Naval Mines (specials.ts): invasions through a minefield lose troops
   u.troops = zeroTroops();
@@ -1063,6 +1078,7 @@ function landParadrop(state: GameState, u: Unit): void {
     for (const k of TROOP_TYPES) troops[k] *= keep;
     p.stats.troopsLost += lost;
   }
+  if (turnedBack(state, u, troops, 'paratroopers')) return;
   const res = launchAttack(state, u.owner, tile, troops, true);
   const involved = owner ? [u.owner, owner] : [u.owner];
   if (res.ok) {
@@ -1234,12 +1250,13 @@ export function launchCruise(state: GameState, pid: number, shipId: number, tile
 
 /**
  * Anti-ship hit: the ship it homes on, if still afloat within CRUISE.shipHit tiles, loses CRUISE.shipDamage hp (a
- * transport sinks with its troops); otherwise it falls into the sea.
+ * transport sinks with its troops); otherwise, or with no hostility left by then, it falls into the sea.
  */
 function cruiseShipImpact(state: GameState, u: Unit): void {
   const s = state.units.find((q) => q.id === u.chase);
   state.effects.push({ kind: 'explosion', x: u.x + 0.5, y: u.y + 0.5, radius: 1, tick: state.tick });
   if (!s || s.hp <= 0 || (s.x - u.x) * (s.x - u.x) + (s.y - u.y) * (s.y - u.y) > CRUISE.shipHit * CRUISE.shipHit) return;
+  if (!hostile(state, u.owner, s.owner)) return; // peace or an alliance signed while it flew
   if (s.type === 'transport') {
     sinkUnit(state, s, u.owner);
     return;

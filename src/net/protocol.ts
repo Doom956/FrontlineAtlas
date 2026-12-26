@@ -154,7 +154,9 @@ export type { GameMode };
 // 27: smarter AI tanks and warships (armor2.ts, naval2.ts, tanks.ts, ai.ts); same state, different AI moves.
 // 28: smarter AI coast defence (naval2.ts, ai.ts): fleets gather to meet enemy warships off their ports, new warships
 // at safe ports on that sea; same state, different AI moves.
-export const PROTOCOL_VERSION = 28;
+// 29: a landing or drop that can't go ashore (blitz-held land, a protected nation) sends its troops home; anti-ship
+// cruise missiles spare a ship whose owner made peace or an alliance mid-flight; same state, different results.
+export const PROTOCOL_VERSION = 29;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;
 /** Longest chat message (characters, after cleaning). */
