@@ -27,7 +27,7 @@ export { howToPlayContent } from './howto';
 import { howToPlayContent } from './howto';
 import { SettingsPanel } from './settings/panel';
 import { advisorSaved, saveAdvisor } from './hud/advisor';
-import { loadGuidePrefs, saveGuidePrefs } from './guide/engine';
+import { loadGuidePrefs, restartedGuidePrefs, saveGuidePrefs } from './guide/engine';
 
 // ------------------------------------------------------------------------------------------------ menu
 
@@ -241,7 +241,7 @@ export class Menu {
         setAdvisor: (on) => saveAdvisor(on),
         guideOn: () => loadGuidePrefs().on,
         setGuide: (on) => saveGuidePrefs({ ...loadGuidePrefs(), on }),
-        restartGuide: () => saveGuidePrefs({ on: true, openingDone: false, tips: [] }),
+        restartGuide: () => saveGuidePrefs(restartedGuidePrefs()),
         restartNote: 'The guide starts again from its first step in your next game.',
       },
     });

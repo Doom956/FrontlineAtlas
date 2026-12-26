@@ -26,6 +26,7 @@ import {
 import { buildingAt } from '../src/sim/buildings';
 import { hashState } from '../src/sim/hash';
 import type { Action, BuildingType, GameState, Player } from '../src/sim/types';
+import { seasonAt } from '../src/sim/seasons';
 import { CHAPTERS } from '../src/client/tutorial/chapters';
 import { ALL_TUTORIALS, allTutorialsDone, chapterById } from '../src/client/tutorial/catalog';
 import { stepTarget, targetSelectors, TutorialRunner, type TutorialApi, type TutorialChapter, type TutorialUi } from '../src/client/tutorial/engine';
@@ -290,6 +291,29 @@ describe('tutorial chapters: play-through', () => {
   it('Air: the wing destroys the Fort and the SAM site is still there', () => {
     const { s } = play(CHAPTERS.find((c) => c.id === 'air')!);
     expect(buildingAt(s, tutorialTile(s, 'fort'))).toBeUndefined();
+  });
+
+  it('Seasons: a player who waits past summer can still finish the last step', () => {
+    const ch = CHAPTERS.find((c) => c.id === 'seasons')!;
+    const s = createTutorialGame(undefined, ch.id);
+    const ui = freshUi();
+    const runner = new TutorialRunner(ch, apiFor(s));
+    const me = (): Player => s.players[s.humanId];
+    const step = (): void => {
+      tick(s);
+      runner.update(s, me(), ui);
+    };
+    for (let k = 0; k < ch.steps.length - 1; k++) {
+      step();
+      runner.next();
+    }
+    step();
+    expect(ch.steps[runner.index].id).toBe('summer');
+    for (let t = 0; t < 2400; t++) step(); // 4 minutes: longer than what is left of the summer
+    expect(seasonAt(s).season).toBe('summer');
+    applyAction(s, s.humanId, { type: 'attack', tile: tutorialTile(s, 'front'), troops: share({ me: me() } as Ctx, me().troops.infantry * 0.5) });
+    for (let t = 0; t < 50 && !runner.finished; t++) step();
+    expect(runner.finished).toBe(true);
   });
 
   it('Diplomacy: an alliance, a peace and a pact all stand at the end', () => {

@@ -3,7 +3,7 @@
 // broken or blocked localStorage never breaks the game. No DOM.
 import { markBuildingsChanged } from '../src/sim/buildings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GUIDE_KEY, GuideEngine, guideCovers, LEGACY_TUTORIAL_KEY, loadGuidePrefs, TIP_GAP_MS, TIP_MS, type GuideCtx, type GuideStep, type GuideTip } from '../src/client/guide/engine';
+import { GUIDE_KEY, GuideEngine, guideCovers, LEGACY_TUTORIAL_KEY, loadGuidePrefs, restartedGuidePrefs, TIP_GAP_MS, TIP_MS, type GuideCtx, type GuideStep, type GuideTip } from '../src/client/guide/engine';
 import { enemyAirOnMe, guideTips, openingSteps } from '../src/client/guide/steps';
 import type { TutorialUi } from '../src/client/tutorial/engine';
 import { Terrain, type GameState, type Player, type Unit } from '../src/sim/types';
@@ -234,7 +234,21 @@ describe('guide: Hide, on/off and Restart', () => {
     expect(run(g)).toBeNull();
     g.restart();
     expect(run(g)?.id).toBe('a');
-    expect(loadGuidePrefs()).toEqual({ on: true, openingDone: false, tips: [] });
+    expect(loadGuidePrefs()).toEqual({ on: true, openingDone: false, tips: [], asked: true });
+  });
+
+  it('Restart asked for: the next game runs the opening even after the Basics tutorial, until done once', () => {
+    store.setItem(GUIDE_KEY, JSON.stringify(restartedGuidePrefs()));
+    const g = new GuideEngine(STEPS, TIPS, { skipOpening: true });
+    expect(run(g)?.id).toBe('a');
+    // an in-game Restart guide is remembered the same way
+    store.data.clear();
+    new GuideEngine(STEPS, TIPS, { skipOpening: true }).restart();
+    const next = new GuideEngine(STEPS, TIPS, { skipOpening: true });
+    expect(run(next)?.id).toBe('a');
+    for (let k = 0; k < STEPS.length; k++) next.skip();
+    expect(loadGuidePrefs().asked).toBeUndefined();
+    expect(new GuideEngine(STEPS, TIPS, { skipOpening: true }).openingActive).toBe(false);
   });
 
   it('the old first-game tutorial finished counts as the opening done; skipOpening gives tips only', () => {

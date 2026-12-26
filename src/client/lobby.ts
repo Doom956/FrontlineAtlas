@@ -158,6 +158,8 @@ export class MultiplayerScreen {
     );
     this.timer = setInterval(() => this.tick(), 250);
     this.showBrowse();
+    // the name or colour may have changed on the New game screen since the connection was made
+    this.pushIdentity(net);
     net.connect();
   }
 
@@ -266,6 +268,11 @@ export class MultiplayerScreen {
     if (this.lobbyStatus) this.renderLobbyStatus();
   }
 
+  /** Tells the connection the picked name and colour (it reconnects only when they changed). */
+  private pushIdentity(net: NetClient): void {
+    net.setIdentity({ name: this.prefs.playerName.trim() || 'Player', color: (PLAYER_PALETTE[this.prefs.color] ?? PLAYER_PALETTE[0]) as RGB }, true);
+  }
+
   // ---------------------------------------------------------------------------------------------- browse page
 
   private showBrowse(): void {
@@ -293,7 +300,7 @@ export class MultiplayerScreen {
     name.dataset.test = 'mp-name';
     const applyIdentity = () => {
       saveSetupPrefs(this.prefs);
-      this.hooks.net().setIdentity({ name: this.prefs.playerName.trim() || 'Player', color: (PLAYER_PALETTE[this.prefs.color] ?? PLAYER_PALETTE[0]) as RGB }, true);
+      this.pushIdentity(this.hooks.net());
     };
     name.addEventListener('input', () => (this.prefs.playerName = name.value));
     name.addEventListener('change', applyIdentity);

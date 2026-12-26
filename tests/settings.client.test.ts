@@ -264,6 +264,24 @@ describe('Settings panel', () => {
     expect(online.h.chatOn).toBe(false);
   });
 
+  it('Gameplay in a tutorial: the guide controls are off and say why; the advisor pick is kept for later', () => {
+    const { h, gameplay } = hooks();
+    h.guide = false;
+    const note = 'Off during tutorials: the tutorial card guides you.';
+    const p = new SettingsPanel({ gameplay: { ...gameplay, guideOffNote: note } });
+    const sec = byTest(p.el as unknown as FakeEl, 'settings-sec-gameplay');
+    expect(all(byTest(sec, 'guide-toggle'), (e) => e.tag === 'button').map((b) => b.disabled)).toEqual([true, true]);
+    expect(byTest(sec, 'guide-restart').disabled).toBe(true);
+    byTest(sec, 'guide-restart').click();
+    expect(h.restarts).toBe(0);
+    expect(sec.textContent).toContain(note);
+    // said twice: under the Guide switch and under the greyed Restart guide button
+    expect(sec.textContent.split(note)).toHaveLength(3);
+    expect(sec.textContent).toContain('Your pick applies from your next normal game.');
+    button(byTest(sec, 'advisor-toggle'), 'Advisor off').click();
+    expect(h.advisor).toBe(false);
+  });
+
   it('Gameplay: the "Show all controls from the start" switch is off for new players, saves, and resets', () => {
     const p = new SettingsPanel({ gameplay: hooks().gameplay });
     const sec = byTest(p.el as unknown as FakeEl, 'settings-sec-gameplay');

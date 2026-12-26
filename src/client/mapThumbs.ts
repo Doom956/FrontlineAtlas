@@ -87,10 +87,16 @@ async function make(key: ThumbKey): Promise<string> {
 }
 
 function pump(): void {
-  if (busy) return;
-  const key = queue.shift();
-  if (!key) return;
+  if (busy || !queue.length) return;
   busy = true;
+  if (held()) {
+    setTimeout(() => {
+      busy = false;
+      pump();
+    }, HELD_RETRY_MS);
+    return;
+  }
+  const key = queue.shift()!;
   // A short pause between thumbnails keeps the menu and its background game smooth.
   setTimeout(() => {
     make(key)
