@@ -172,7 +172,11 @@ export class MpGame {
         this.pausedBy = msg.by;
         // the host role can pass on during a game (the old host stayed away): it decides who may pause now
         this.hostId = msg.host;
-        if (msg.host > 0) this.isPrivate = true;
+        // a private game: after a page reload this is the only place we learn whether we are its host
+        if (msg.host > 0) {
+          this.isPrivate = true;
+          this.canStartNow = msg.host === this.playerId;
+        }
         break;
       default:
         break;
@@ -190,6 +194,8 @@ export class MpGame {
 
   /** gameStart again for this game after a reconnect (the game is kept): the catch-up runs up to turnsPlayed. */
   resumed(start: GameStartMsg): void {
+    // the game may have been continued while we were away (no `gameContinued` then); a finished one says so again
+    this.serverOver = null;
     this.catchUpTo = Math.max(this.catchUpTo, start.turnsPlayed);
     this.knownTurns = Math.max(this.knownTurns, start.turnsPlayed);
   }

@@ -810,7 +810,7 @@ describe('relay server: host pause', () => {
     g.send({ type: 'setPause', paused: true });
     expect((await g.take('error')).code).toBe('notHost');
     h.send({ type: 'setPause', paused: true });
-    const ps = await Promise.all([h.take('pauseState'), g.take('pauseState'), spec.take('pauseState')]);
+    const ps = await Promise.all([h.take('pauseState'), g.take('pauseState'), spec.take('pauseState', (m) => m.paused)]);
     for (const p of ps) expect(p).toEqual({ type: 'pauseState', paused: true, by: 1, host: 1 });
     // Turns stop: wait for the last one in flight, then nothing more arrives.
     await sleep(60);
@@ -951,5 +951,114 @@ describe('relay server: nothing kept after games end (a server that runs for day
     // the owner code is never part of it
     expect(JSON.stringify(health)).not.toMatch(/admin|code/i);
     await srv.close();
+  });
+});
+
+describe('relay server: reconnects and endings', () => {
+  let srv: RunningServer;
+  beforeAll(async () => {
+    srv = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      publicLobbies: false,
+      turnMs: 40,
+      firstTurnDelayMs: 0,
+      sweepMs: 20,
+      createLobbyCooldownMs: 0,
+      pauseToggleMs: 0,
+      voteAbsentMs: 300,
+      maxRoomsPerIp: 50,
+      ...quiet,
+    });
+  });
+  afterAll(async () => {
+    await srv.close();
+  });
+
+  async function game(): Promise<{ h: TestClient; g: TestClient; code: string }> {
+    const h = await TestClient.connect(srv.wsUrl);
+    const g = await TestClient.connect(srv.wsUrl);
+    await h.hello('Host');
+    await g.hello('Guest');
+    h.send({ type: 'createLobby', settings: { map: { kind: 'generated', type: 'pangaea', size: 'small' }, aiCount: 1 } });
+    const { code } = await h.take('lobbyState');
+    g.send({ type: 'joinLobby', code });
+    await g.take('lobbyState');
+    h.send({ type: 'startGame' });
+    await h.take('gameStart');
+    await g.take('gameStart');
+    return { h, g, code };
+  }
+  /** The same player on a new socket; returns it and the welcome's `resumed`. */
+  async function back(old: TestClient, name: string): Promise<{ c: TestClient; resumed: string | null }> {
+    const c = await TestClient.connect(srv.wsUrl);
+    c.clientId = old.clientId;
+    const { resumed } = await c.hello(name);
+    return { c, resumed };
+  }
+  /** Both players report player 1 as the winner. */
+  async function win(h: TestClient, g: TestClient): Promise<void> {
+    const t = await h.take('turn');
+    h.send({ type: 'gameOver', turn: t.n, winner: 1 });
+    g.send({ type: 'gameOver', turn: t.n, winner: 1 });
+    await h.take('gameOver');
+    await g.take('gameOver');
+  }
+
+  it('a reconnect after the host resumed says the game is not paused', async () => {
+    const { h, g } = await game();
+    h.send({ type: 'setPause', paused: true });
+    await g.take('pauseState', (m) => m.paused);
+    await g.close();
+    h.send({ type: 'setPause', paused: false });
+    await h.take('pauseState', (m) => !m.paused);
+    const { c: g2 } = await back(g, 'Guest');
+    await g2.take('gameStart');
+    expect(await g2.take('pauseState')).toEqual({ type: 'pauseState', paused: false, by: 0, host: 1 });
+    for (const x of [h, g2]) await x.close();
+  });
+
+  it('a win is confirmed once a player who dropped stops counting', async () => {
+    const { h, g } = await game();
+    const t = await h.take('turn');
+    await g.close();
+    await sleep(30);
+    h.send({ type: 'gameOver', turn: t.n, winner: 1 });
+    await sleep(60);
+    expect(h.has('gameOver')).toBe(false);
+    expect(await h.take('gameOver')).toMatchObject({ reason: 'finished', winner: 1, continuable: true });
+    await h.close();
+  });
+
+  it('a seat that lost its connection gets the ending back, and the host can still continue; others stay out', async () => {
+    const { h, g, code } = await game();
+    await win(h, g);
+    await h.close();
+    await g.close();
+    const stranger = await TestClient.connect(srv.wsUrl);
+    await stranger.hello('New');
+    stranger.send({ type: 'joinLobby', code });
+    expect((await stranger.take('error')).code).toBe('started');
+    const { c: h2, resumed } = await back(h, 'Host');
+    expect(resumed).toBe(code);
+    await h2.take('gameStart');
+    expect(await h2.take('pauseState')).toMatchObject({ paused: false, host: 1 });
+    expect(await h2.take('gameOver')).toMatchObject({ reason: 'finished', winner: 1, continuable: true });
+    h2.send({ type: 'intent', action: { type: 'continueGame' } });
+    expect(await h2.take('gameContinued')).toMatchObject({ by: 1 });
+    for (const x of [h2, stranger]) await x.close();
+  });
+
+  it('leaving after the end stays left when the host continues', async () => {
+    const { h, g } = await game();
+    await win(h, g);
+    g.send({ type: 'leaveLobby' });
+    await g.take('lobbyList');
+    h.send({ type: 'intent', action: { type: 'continueGame' } });
+    await h.take('gameContinued');
+    await g.close();
+    const { c: g2, resumed } = await back(g, 'Guest');
+    expect(resumed).toBeNull();
+    for (const x of [h, g2]) await x.close();
   });
 });

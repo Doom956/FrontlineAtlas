@@ -242,6 +242,7 @@ export class Room {
   /** when the host's seat was last seen without a connection during the game (null = connected) */
   private hostGoneSince: number | null = null;
   private overAt = 0;
+  private overReason: GameOverReason = 'finished';
   /** finished private game its host may still continue (continueAfterEnd) */
   private continuable = false;
   /** the host continued the game after it ended: game-over reports are ignored from then on */
@@ -281,7 +282,8 @@ export class Room {
   /** A session joins (or rejoins with its clientId). */
   join(session: RoomSession, spectate: boolean, haveTurns = 0): RoomError {
     if (this.closed) return err('notFound', 'No lobby with that code');
-    if (this.phase === 'over') return err('started', 'That game is over');
+    // A finished game takes back only a seat that lost its connection (not a new joiner, not one that left).
+    if (this.phase === 'over' && !this.resumable(session.clientId)) return err('started', 'That game is over');
     // Removed by the host (lobby) or the owner (also from a running game, where the seat stays): no way back in.
     if (this.kicked.has(session.clientId)) return err('kicked', this.phase === 'lobby' ? 'You were removed from this lobby' : 'You were removed from this game');
     const existing = this.memberByClientId(session.clientId);
@@ -359,9 +361,12 @@ export class Room {
     session.member = m;
     if (this.phase === 'lobby') {
       this.broadcastLobby();
-    } else if (this.phase === 'running') {
+    } else {
       this.sendGameStart(m, haveTurns);
-      this.broadcastPresence();
+      // Always, paused or not: a kept client may still show an old pause, and a reloaded one needs the host's id.
+      session.send(this.pauseStateMsg(this.paused ? this.pausedBy : 0));
+      if (this.phase === 'running') this.broadcastPresence();
+      else session.send(this.gameOverMsg());
     }
     this.sendChatHistory(m);
   }
@@ -374,9 +379,9 @@ export class Room {
 
   /** Whether this member is one a reconnect should put back (not a seat the player left on purpose). */
   resumable(clientId: string): Member | null {
-    if (this.closed || this.phase === 'over') return null;
+    if (this.closed) return null;
     const m = this.memberByClientId(clientId);
-    return m && !m.left ? m : null;
+    return m && !m.left && !this.kicked.has(clientId) ? m : null;
   }
 
   /** The socket closed (the seat stays: reconnect with the same clientId). */
@@ -407,9 +412,10 @@ export class Room {
     m.disconnectedAt = this.host.now();
     m.catchUpNext = null;
     if (this.phase === 'lobby' || m.spectator) this.removeMember(m);
-    else if (this.phase === 'running') {
+    else {
+      // Also after the end: a seat left on purpose is not resumed when the host continues the game.
       m.left = true;
-      this.broadcastPresence();
+      if (this.phase === 'running') this.broadcastPresence();
     }
     this.host.sessionLeftRoom(session);
     // Every player left on purpose: nobody will come back to this game, end it now (a disconnect keeps the grace).
@@ -692,7 +698,6 @@ export class Room {
     const from = Math.max(0, Math.min(Math.floor(haveTurns), n));
     m.catchUpNext = from < n ? from : null;
     this.pumpCatchUp(m);
-    if (this.paused) m.session?.send(this.pauseStateMsg(this.pausedBy));
   }
 
   /** Index in turnLog of the first logged turn with n >= turn. */
@@ -1050,7 +1055,12 @@ export class Room {
     const maxId = s ? (s.humans?.length ?? 1) + s.aiCount + (s.tribeCount >= 0 ? s.tribeCount : MAX_TRIBE_COUNT) : 0;
     if (winner > maxId) return err('badMessage', 'No such player');
     this.overVotes.set(m.memberId, winner);
-    const now = this.host.now();
+    this.tallyGameOver(this.host.now());
+    return null;
+  }
+
+  /** Ends the game when the votes are enough. Also run by sweep: an absent player stops counting after a while. */
+  private tallyGameOver(now: number): void {
     const voters = this.players.filter(
       (p) =>
         !p.desynced &&
@@ -1068,7 +1078,6 @@ export class Room {
         break;
       }
     }
-    return null;
   }
 
   finish(reason: GameOverReason, winner: number): void {
@@ -1078,12 +1087,19 @@ export class Room {
     this.overAt = this.host.now();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.overReason = reason;
     // Only a private game the players finished can be continued (by its host, continueAfterEnd).
     this.continuable = reason === 'finished' && !this.isPublic && this.hostMemberId >= 0;
-    const msg: ServerMessage = { type: 'gameOver', reason, winner, turn: this.turnCount - 1 };
-    if (this.continuable) msg.continuable = true;
+    const msg = this.gameOverMsg();
     for (const m of this.members) m.session?.send(msg);
     this.host.opts.log(`game ${this.code} over (${reason}), winner ${winner}, ${this.turnCount} turns`);
+  }
+
+  /** The end of this game, for everyone at the end and for a seat that reconnects later. */
+  private gameOverMsg(): ServerMessage {
+    const msg: ServerMessage = { type: 'gameOver', reason: this.overReason, winner: this.winner, turn: this.turnCount - 1 };
+    if (this.continuable && this.host.now() - this.overAt <= this.host.opts.continueWindowMs) msg.continuable = true;
+    return msg;
   }
 
   /** Housekeeping, called by the hub every sweep. */
@@ -1106,6 +1122,7 @@ export class Room {
         }
       } else this.emptySince = null;
       this.sweepHost(now);
+      if (!this.continued && this.overVotes.size > 0) this.tallyGameOver(now);
       if (now - this.startedAt > o.maxGameMs) this.finish('maxDuration', 0);
     } else if (this.phase === 'over') {
       const linger = this.continuable ? Math.max(o.gameOverLingerMs, o.continueWindowMs) : o.gameOverLingerMs;

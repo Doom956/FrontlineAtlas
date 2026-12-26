@@ -212,7 +212,7 @@ function getNet(): NetClient {
     // the room's chat listens from the first message on (the lobby's history comes right after joining)
     chatFor(net);
     // a reconnect tells the server which game we hold and how far, so the catch-up only sends the gap
-    net.setResume(() => (currentMp && !currentMp.serverOver ? { code: currentMp.code, haveTurns: currentMp.haveTurns() } : null));
+    net.setResume(() => (currentMp ? { code: currentMp.code, haveTurns: currentMp.haveTurns() } : null));
   }
   return net;
 }
@@ -423,7 +423,7 @@ spLink.setWatchSource({
 
 /** Leaves the online game (the seat stays on the server until it ends) and goes to the menu or the lobby list. */
 function leaveOnline(toMultiplayer: boolean): void {
-  net?.send({ type: 'leaveLobby' });
+  if (currentMp) net?.leaveGame(currentMp.code);
   rememberActiveLobby(null);
   currentMp = null;
   toMenu();
@@ -442,6 +442,7 @@ function startWatch(spId: number, nation: string): void {
   leaveWatch(undefined, true); // end any game we were watching first
   endSession();
   rememberActiveLobby(null);
+  if (currentMp) n.leaveGame(currentMp.code); // left for good: a reconnect must not pull us back into it
   currentMp = null;
   lobbyCodeNow = '';
   menuConsole.hide();
@@ -667,7 +668,7 @@ function beginSession(state: GameState, settings: GameSettings, opts: { tutorial
   }
   if (currentMp) {
     // a single-player game ends any online one
-    net?.send({ type: 'leaveLobby' });
+    net?.leaveGame(currentMp.code);
     rememberActiveLobby(null);
     currentMp = null;
   }

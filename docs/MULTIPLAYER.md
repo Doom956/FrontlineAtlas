@@ -39,6 +39,11 @@ history is sent as several `catchUp` messages of about 512 KB, each only once th
 turns follow the last one. Spectators join a running game by its code the same way, with player id 0 (`joinLobby
 {haveTurns}` when they rejoin). Nothing is stored on disk; no database.
 
+After that `gameStart`, a reconnecting seat always gets `pauseState` (paused or not, with the current host), so a
+client that kept the game drops an old pause and a reloaded page learns again whether it is the host. A game that has
+already ended (while its room is kept) takes back only a seat that lost its connection: it also gets the `gameOver`
+again, so the host can still press Continue playing. New joiners and seats that left are refused.
+
 ### Files
 
 | Path | What |
@@ -74,7 +79,7 @@ JSON text frames, each an object with a `type`. Max 16 KB per client message.
 | `hello` | `protocol, name, color [r,g,b], clientId, build?, resume?` | first message. `clientId`: random 16-64 chars (`makeClientId()`), kept in localStorage; it *is* your seat. `build`: client build id; a lobby only accepts one build. `resume {code, haveTurns}`: the game this client still holds; the catch-up starts at `haveTurns` |
 | `createLobby` | `settings?` (`LobbySettingsPatch`: any `LobbySettings` fields, `modifiers` partial) | private lobby, you are the host |
 | `joinLobby` | `code, spectate?, haveTurns?` | 6-character code; a running game makes you a spectator unless you have a seat there. For the room you are already in it only resends the lobby state |
-| `leaveLobby` | | before the start you lose the place; in a game your nation stays (rejoin by code; a reconnect no longer puts you back). A game every player has left ends at once |
+| `leaveLobby` | | before the start you lose the place; in a game your nation stays (rejoin by code; a reconnect no longer puts you back, also after the game ended). A client that could not get it to the server sends it again at the next connect (until it joins that code again; kept in memory, not across a page reload). A game every player has left ends at once |
 | `updateLobbySettings` | `settings` | host, private, before start |
 | `setTeam` | `team` (0 = auto) | teams mode, before start |
 | `kick` | `memberId` | host, private, before start |
@@ -134,6 +139,8 @@ for the turn: about 100-200 ms of delay, no prediction). After a `catchUp`, the 
 - A disconnected player keeps a lobby place for 30 s and a game seat for the whole game (the nation idles meanwhile).
   A game with no connected player ends after 60 s, a game every player has left (`leaveLobby`, another lobby) at
   once; every game ends after 4 hours. A reconnect resumes the room you were in most recently, never a game you left.
+- The game-over vote is counted again as time passes, so a player who dropped stops blocking the end after 3 minutes
+  without anyone resending their report.
 
 **Continue after the end (protocol 7).** When the majority's `gameOver` ends a private game, the server's `gameOver`
 carries `continuable: true` and the room stays open for 10 minutes. The host may send the intent `continueGame`: the
