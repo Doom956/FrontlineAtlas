@@ -16,18 +16,20 @@ import type { RadialItem, RadialSpec } from '../radial';
 import { formatCount } from '../render/common';
 import { maxLevel } from '../simx';
 import { autoFireAction, siloAutoFire } from '../airSim';
-import { blastSummary, modeFor, STRIKE_ORDER, STRIKES, strikeAction, strikeStatus, strikeTarget, type StrikeId } from '../strikes';
+import { blastSummary, modeFor, payLine, STRIKE_ORDER, STRIKES, strikeAction, strikeStatus, strikeTarget, type StrikeId } from '../strikes';
 import { pct, type HudCtx } from './dom';
 import { techNear } from './commandBar';
 import { confirmBreak, GIFT_GOLD } from './nationCard';
 import { allyAttackAction, bestAllyFor } from '../allies';
 import { isTribe } from '../compat';
 import { enterWarshipSpawnMode } from '../selection';
+import { warshipOrderCost } from '../../sim/navy';
+import { unitCost } from '../../sim/units';
 
 const RADIAL_LABEL: Record<StrikeId, string> = { barrage: 'Barrage', bomb: 'Bomb', paradrop: 'Paratroopers', rocket: 'Rocket', atomBomb: 'Atom bomb' };
 
-function costText(gold: number, iron: number): string {
-  return `${formatCount(gold)} gold` + (iron > 0 ? ` + ${formatCount(iron)} iron` : '');
+function costText(gold: number, iron: number, oil = 0): string {
+  return `${formatCount(gold)} gold` + (iron > 0 ? ` + ${formatCount(iron)} iron` : '') + (oil > 0 ? ` + ${formatCount(oil)} oil` : '');
 }
 
 /** Best building for an own empty tile: a deposit building, a first port, a farm on fertile land, a city, a market. */
@@ -113,12 +115,13 @@ export function radialSpec(ctx: HudCtx, state: GameState, me: Player, tile: numb
       if (centre?.icon !== 'info') slices.push({ label: 'Details', icon: 'info', run: details });
       if (b.type === 'port' && b.buildLeft <= 0) {
         slices.push({ label: 'Transport', icon: 'transport', hint: 'Then click a coast to land on', run: () => (ui.mode = { kind: 'transport', from: tile }) });
-        const u = UNITS.warship;
+        // the real order price (doctrine discount, default ship)
+        const c = warshipOrderCost(state, h);
         if (unitAllowed(state, 'warship')) slices.push({
           label: 'Warship',
           icon: 'warship',
-          hint: costText(u.gold, u.iron),
-          disabled: !hasTech(me, 'navigation') ? techFirst('navigation') : me.gold < u.gold ? 'Not enough gold' : me.iron < u.iron ? 'Not enough iron' : undefined,
+          hint: costText(c.gold, c.iron, c.oil),
+          disabled: !hasTech(me, 'navigation') ? techFirst('navigation') : me.gold < c.gold ? 'Not enough gold' : me.iron < c.iron ? 'Not enough iron' : me.oil < c.oil ? 'Not enough oil' : undefined,
           run: () => {
             const why = enterWarshipSpawnMode(ui, state, me);
             ctx.toast(why ? `Warship: ${why}` : 'Warship: click any water your ports reach (shaded)', why ? 'bad' : 'info');
@@ -134,12 +137,13 @@ export function radialSpec(ctx: HudCtx, state: GameState, me: Player, tile: numb
           const u = UNITS[kind];
           if (u.tech && !hasTech(me, u.tech)) continue;
           if (kind === 'atomBomb' && !unitAllowed(state, 'atomBomb')) continue;
+          const c = unitCost(state, h, kind);
           slices.push({
             label: kind === 'rocket' ? 'Rocket' : 'Atom bomb',
             icon: kind === 'rocket' ? 'rocket' : 'icbm',
             danger: true,
-            hint: costText(u.gold, u.iron),
-            disabled: chargesReady(b) <= 0 ? 'Reloading' : me.gold < u.gold ? 'Not enough gold' : undefined,
+            hint: costText(c.gold, c.iron, c.oil),
+            disabled: chargesReady(b) <= 0 ? 'Reloading' : payLine(me, kind, state) || undefined,
             run: () => (ui.mode = { kind: 'missile', silo: tile, missile: kind }),
           });
         }

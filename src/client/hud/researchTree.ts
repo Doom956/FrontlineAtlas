@@ -182,7 +182,8 @@ export class ResearchPage implements DrawerPage {
   /** a first click on a "choose one" card: the second click (or the detail pane's button) confirms */
   private forkAsk: { t: TechId; until: number } | null = null;
 
-  constructor(private ctx: HudCtx) {
+  /** `signal` aborts when the HUD ends: the page then lets go of window and the media query. */
+  constructor(private ctx: HudCtx, signal: AbortSignal) {
     // header: the two tabs, one status slot (what is being researched, or the orders), Auto / Manual
     const head = el('div', 'rp-head');
     const tabs = el('div', 'rp-tabs');
@@ -275,10 +276,14 @@ export class ResearchPage implements DrawerPage {
     main.append(body, this.det.root);
     this.root.append(main);
     this.upd.push((s, me) => this.updateViews(s, me));
-    this.mq?.addEventListener('change', () => {
-      this.select(null);
-      this.applyRows();
-    });
+    this.mq?.addEventListener(
+      'change',
+      () => {
+        this.select(null);
+        this.applyRows();
+      },
+      { signal },
+    );
 
     // Tab, Shift+Tab, 1 and 2 switch tabs while the panel is open (before the map's hotkeys see them)
     window.addEventListener(
@@ -299,7 +304,7 @@ export class ResearchPage implements DrawerPage {
         this.setTab(to);
         if (inside || e.key === 'Tab') this.views[to].focusFirst();
       },
-      true,
+      { capture: true, signal },
     );
     this.setTab('research');
   }

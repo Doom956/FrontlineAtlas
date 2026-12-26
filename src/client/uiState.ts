@@ -64,8 +64,8 @@ export interface UiState {
   /** faint glow along your heartland (set by the HUD while the Army drawer or the map key is open) */
   showHeartland: boolean;
   contextMenu: { x: number; y: number; tile: number } | null;
-  /** last action failure to show as a toast */
-  toast: { text: string; until: number } | null;
+  /** last action failure (or notice) to show as a toast: red unless `kind` says otherwise; one `key` replaces in place */
+  toast: { text: string; until: number; kind?: 'info' | 'good' | 'bad' | 'warn'; key?: string } | null;
   /** floating texts on the map ("+120 gold"), added by the HUD, drawn and expired by the renderer */
   floaters: Floater[];
   /** selected own warships and tank divisions (unit ids; selection.ts) */
