@@ -807,6 +807,10 @@ function carBake(kind: CarKind, facing: number, n: number, res: number, owner: R
   return b;
 }
 
+/** Whole trains already put together, by the cars' layout (oldest use first). */
+const trainPictures = new Map<string, HTMLCanvasElement>();
+export const TRAIN_PICTURES = 128;
+
 export interface TrainDraw {
   /** the rail on screen (CSS px), the train runs toward its end */
   path: readonly P[];
@@ -831,7 +835,6 @@ export function drawTrain(ctx: CanvasRenderingContext2D, t: TrainDraw): void {
   const g = gridOf(sc, t.dpr);
   const n = facingsFor(g.res, 'ship');
   const total = pathLength(t.path);
-  type Placed = { b: Baked; X: number; Y: number; cy: number };
   const placed: Placed[] = [];
   let s = t.head;
   const toCell = (v: number): number => Math.round((v * t.dpr) / g.p);
@@ -845,7 +848,7 @@ export function drawTrain(ctx: CanvasRenderingContext2D, t: TrainDraw): void {
     const ang = Math.atan2(f.y - r.y, f.x - r.x);
     const facing = facingIndex(ang, n);
     const b = carBake(kind, facing, n, g.res, t.owner, 0);
-    placed.push({ b, X: toCell(m.x) - b.ox, Y: toCell(m.y) - b.oy, cy: m.y });
+    placed.push({ b, kind, facing, X: toCell(m.x) - b.ox, Y: toCell(m.y) - b.oy, cy: m.y });
     if (kind === 'engine') engine = { x: m.x, y: m.y, th: facing * ((Math.PI * 2) / n) };
     s -= L + CAR_GAP * sc;
   }
@@ -862,9 +865,38 @@ export function drawTrain(ctx: CanvasRenderingContext2D, t: TrainDraw): void {
   }
   const W = X1 - X0;
   const H = Y1 - Y0;
-  const data = new Uint8ClampedArray(W * H * 4);
   // back to front (lower on the screen is nearer): a nearer car's body covers the coupling behind it
-  for (const p of placed.slice().sort((a, b) => a.cy - b.cy)) {
+  placed.sort((a, b) => a.cy - b.cy);
+  // the picture depends only on the cars, their order and where they sit against each other, so parked wagons (and a
+  // train between two cell steps) are put together once
+  const key = `${g.res}|${t.owner.join(',')}|` + placed.map((p) => `${p.kind},${p.facing},${p.X - X0},${p.Y - Y0}`).join(';');
+  let cv = trainPictures.get(key);
+  if (cv) trainPictures.delete(key);
+  else {
+    let spare: HTMLCanvasElement | undefined;
+    if (trainPictures.size >= TRAIN_PICTURES) {
+      const [oldest, c] = trainPictures.entries().next().value!;
+      trainPictures.delete(oldest);
+      spare = c;
+    }
+    cv = composeTrain(placed, X0, Y0, W, H, spare);
+    if (!cv) return;
+  }
+  trainPictures.set(key, cv);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(cv, (X0 * g.p) / t.dpr, (Y0 * g.p) / t.dpr, (W * g.p) / t.dpr, (H * g.p) / t.dpr);
+  ctx.restore();
+  if (t.smoke !== false && engine) drawSmoke(ctx, engine.x, engine.y, engine.th, t, g);
+}
+
+/** A placed car: its picture, kind and heading, its top left in grid cells and its height on screen. */
+type Placed = { b: Baked; kind: CarKind; facing: number; X: number; Y: number; cy: number };
+
+/** The cars' pictures put into one `W` x `H` canvas (`spare` is reused), in the order given. */
+function composeTrain(placed: readonly Placed[], X0: number, Y0: number, W: number, H: number, spare?: HTMLCanvasElement): HTMLCanvasElement | undefined {
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (const p of placed) {
     for (let y = 0; y < p.b.h; y++) {
       for (let x = 0; x < p.b.w; x++) {
         const si = (y * p.b.w + x) * 4;
@@ -885,20 +917,15 @@ export function drawTrain(ctx: CanvasRenderingContext2D, t: TrainDraw): void {
       }
     }
   }
-  const out: Baked = { w: W, h: H, ox: 0, oy: 0, data };
-  const cv = document.createElement('canvas');
-  cv.width = out.w;
-  cv.height = out.h;
+  const cv = spare ?? document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
   const cc = cv.getContext('2d');
-  if (!cc) return;
-  const img = cc.createImageData(out.w, out.h);
-  img.data.set(out.data);
+  if (!cc) return undefined;
+  const img = cc.createImageData(W, H);
+  img.data.set(data);
   cc.putImageData(img, 0, 0);
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(cv, ((X0 - out.ox) * g.p) / t.dpr, ((Y0 - out.oy) * g.p) / t.dpr, (out.w * g.p) / t.dpr, (out.h * g.p) / t.dpr);
-  ctx.restore();
-  if (t.smoke !== false && engine) drawSmoke(ctx, engine.x, engine.y, engine.th, t, g);
+  return cv;
 }
 
 /** The engine's smoke: puffs rising off the stack and drifting back over the train, growing and thinning. */
