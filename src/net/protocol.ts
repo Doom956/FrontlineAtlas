@@ -155,7 +155,9 @@ export type { GameMode };
 // 28: smarter AI coast defence (naval2.ts, ai.ts): fleets gather to meet enemy warships off their ports, new warships
 // at safe ports on that sea; same state, different AI moves.
 // 29: a landing or drop that can't go ashore (blitz-held land, a protected nation) sends its troops home; anti-ship
-// cruise missiles spare a ship whose owner made peace or an alliance mid-flight; same state, different results.
+// cruise missiles spare a ship whose owner made peace or an alliance mid-flight; the Counteroffensive stays on the
+// nation it was launched at (new Player.counterPushFoe); carrier kills start the long stealth bomber wait; any destroyer
+// in reach sweeps mines for a landing.
 export const PROTOCOL_VERSION = 29;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;

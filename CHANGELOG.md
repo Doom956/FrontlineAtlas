@@ -2,6 +2,23 @@
 
 The big rounds of work, newest first. Each one was merged to `main` and deployed to the live game.
 
+## 2026-12-26 · Bug hunt (35 fixes)
+
+- Online: a reconnect shows the real pause, keeps the host's buttons and no longer refuses orders after the host
+  continued a finished game; a win is confirmed even when another player dropped just before it; a player who lost the
+  connection at the end sees the ending and the host can still continue; a game you left stays left.
+- Rules: a landing or paratroop drop on land held by a Breakthrough, or on a protected nation, comes home instead of
+  being lost; anti-ship missiles spare a ship whose owner made peace; the Counteroffensive stays on the nation it was
+  launched at; a stealth bomber shot down by carrier fighters waits as long as any other loss; any destroyer in reach
+  sweeps mines for a landing.
+- Prices: the building cards and the Port and Silo radial menus show gold, iron and oil, with the real warship price.
+- Texts: How to play, the warship card and the mastery cards match the rules.
+- Speed and memory: the unit picture store uses all its pages again after it fills up; trains are put together once;
+  rail pictures and finished games are freed; map previews wait while a game runs.
+- Also: gunfire stops when a game is left; fog and blocked spawn areas come back after a lost graphics context; the
+  Seasons tutorial can always be finished; Restart guide works after the Basics tutorial; a new name is used online.
+- Multiplayer version 29 (saved games from before cannot be continued).
+
 ## 2026-11-19 · Seasons (rules, AI and the lobby switch)
 
 - Spring, Summer, Autumn and Winter, 4 minutes each, starting in spring. A chip in the top bar shows the season and
