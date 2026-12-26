@@ -686,6 +686,10 @@ export class Renderer {
     this.map2d = new Map2D();
     this.map2d.setGame(this.state.map, this.terr);
     this.palSig = '';
+    // the new layer is empty: the fog and the aux overlay (spawn blocks, supply) must be sent to it again
+    this.fogSent = -1;
+    this.auxSig = '';
+    this.auxMs = -Infinity;
     this.feed.full();
   }
 

@@ -117,6 +117,8 @@ interface LaneView {
   tried: boolean;
   box: [number, number, number, number];
   sunk: boolean;
+  /** its own number while kept: the convoy ships' ids (wakes) are made from it */
+  serial: number;
 }
 interface YardView {
   id: string;
@@ -251,6 +253,10 @@ interface Sprite {
   w: number;
   h: number;
   P: number;
+  /** what it is a picture of, the full cache key, and the last frame it was drawn in */
+  id: string;
+  full: string;
+  used: number;
 }
 
 function pixelsCanvas(t: TrackPixels): HTMLCanvasElement | null {
@@ -289,6 +295,8 @@ export class SupplyLayer {
   private sprites = new Map<string, Sprite>();
   private latest = new Map<string, Sprite>();
   private budget = BAKES_PER_FRAME;
+  private frameNo = 0;
+  private laneSerial = 0;
   private wakes: TrailLayer = detailedWakes.createLayer();
   private shimmer = new Map<string, { bucket: number; box: [number, number, number, number]; cv: HTMLCanvasElement | null; P: number }>();
   /** per nation: what its network read as last time and what was made of it */
@@ -432,7 +440,7 @@ export class SupplyLayer {
       // a lane already made keeps its search result (drawGround fills lane and tried)
       const id = `${pid}|${l.a}|${l.b}`;
       const had = old?.lanes.find((x) => x.id === id && x.sunk === l.cut);
-      v.lanes.push(had ?? { id, owner: pid, a: l.a, b: l.b, lane: null, tried: false, box: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1], sunk: l.cut });
+      v.lanes.push(had ?? { id, owner: pid, a: l.a, b: l.b, lane: null, tried: false, box: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1], sunk: l.cut, serial: this.laneSerial++ });
     }
     let laid = this.nets.get(nk) ?? (old && old.nk === nk ? old.laid : null) ?? null;
     if (!laid && railLinks.length) {
@@ -522,20 +530,33 @@ export class SupplyLayer {
     const hit = this.sprites.get(full);
     if (hit) {
       this.latest.set(id, hit);
-      return hit;
+      return this.touch(hit);
     }
-    if (this.budget <= 0) return this.latest.get(id) ?? null;
+    const last = this.latest.get(id);
+    if (this.budget <= 0) return last ? this.touch(last) : null;
     this.budget--;
     const px = bake();
     const cv = px ? pixelsCanvas(px) : null;
-    if (!px || !cv) return this.latest.get(id) ?? null;
-    const sp: Sprite = { cv, x0: px.x0, y0: px.y0, w: px.w, h: px.h, P };
+    if (!px || !cv) return last ? this.touch(last) : null;
+    const sp: Sprite = { cv, x0: px.x0, y0: px.y0, w: px.w, h: px.h, P, id, full, used: this.frameNo };
     this.sprites.set(full, sp);
     this.latest.set(id, sp);
-    if (this.sprites.size > CACHE_MAX) {
-      const oldest = this.sprites.keys().next().value;
-      if (oldest !== undefined) this.sprites.delete(oldest);
+    // drop the least recently drawn, but never one drawn this frame or the last (a view that needs more pieces than
+    // the cap keeps them all: it would bake them over and over otherwise)
+    for (const [k, old] of this.sprites) {
+      if (this.sprites.size <= CACHE_MAX) break;
+      if (old.used >= this.frameNo - 1) continue;
+      this.sprites.delete(k);
+      if (this.latest.get(old.id) === old) this.latest.delete(old.id);
     }
+    return sp;
+  }
+
+  /** Marks a sprite as drawn now: it moves to the young end of the cache. */
+  private touch(sp: Sprite): Sprite {
+    sp.used = this.frameNo;
+    this.sprites.delete(sp.full);
+    this.sprites.set(sp.full, sp);
     return sp;
   }
 
@@ -557,6 +578,7 @@ export class SupplyLayer {
     this.drawn = 0;
     this.trains = 0;
     this.budget = BAKES_PER_FRAME;
+    this.frameNo++;
     const look = supplyLook(f.zoom);
     if (look === 'none' && !shimmerShown(f.zoom)) return null;
     this.update(f);
@@ -650,7 +672,8 @@ export class SupplyLayer {
             idx.push(i);
           }
           if (!idx.length) continue;
-          const id = `${owner}|c${cx},${cy}`;
+          // P is part of the id: a piece covers CHUNK_PX / P tiles, so another scale's piece is another area
+          const id = `${owner}|c${cx},${cy}|${P}`;
           const sp = this.sprite(id, `${this.bakeKey(f, owner, P)}|${nk}`, () => {
             const lines = idx.map((i) => o.lines[i]);
             const brks: RailBreak[] = [];
@@ -817,7 +840,7 @@ export class SupplyLayer {
         const p = pointAt(l.lane, s);
         const x = ox + p.x * z;
         const y = oy + p.y * z;
-        const id = 900000 + (l.a % 1000) * 10 + i;
+        const id = 900000 + l.serial * CONVOY_SHIPS + i;
         this.lights?.addShip({ x, y, angle: p.angle, len });
         units.push({ id, key: 'tradeShip', x, y, tx: p.x, ty: p.y, angle: p.angle, half: len / 2, moving: true, speed: span / (sail / TICKS_PER_SECOND), turnRate: 0, motion });
         draws.push({ key: 'tradeShip', mods: 0, owner: color, x, y, angle: p.angle, zoom: z, scale, lod: scale >= 2 ? 'near' : 'mid', dpr: f.dpr, timeMs: f.nowMs, turnRate: 0, speed: 2, moving: true, seed: id, alpha: 1, shadow: true, damage: 0, outline: true });
