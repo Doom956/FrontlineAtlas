@@ -823,6 +823,11 @@ export function strikeToastText(e: GameEvent, me: Player): { text: string; kind:
   const after = (prefix: string): string | null => (m.startsWith(prefix) ? m.slice(prefix.length) : null);
   let r: string | null;
   switch (e.kind) {
+    case 'info':
+      // our sea or air force could not go ashore and came home (sim/units.ts turnedBack)
+      if ((r = after(`${n}'s landing turned back`)) !== null) return { text: `Your landing turned back${r}`, kind: 'warn', icon: 'transport' };
+      if ((r = after(`${n}'s paratroopers turned back`)) !== null) return { text: `Your paratroopers turned back${r}`, kind: 'warn', icon: 'paradrop' };
+      return null;
     case 'barrage':
       if ((r = after(`${n}'s artillery is shelling `)) !== null) return { text: `Shells on the way to ${r}: they land in ${BARRAGE_DELAY} s`, kind: 'info', icon: 'barrage' };
       if ((r = after(`${n} shelled `)) !== null) return { text: `Barrage on ${r.replace(' troops lost', ' troops killed')}`, kind: 'good', icon: 'barrage' };

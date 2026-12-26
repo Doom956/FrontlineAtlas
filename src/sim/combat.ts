@@ -1220,6 +1220,18 @@ function cancelCounter(state: GameState, playerId: number, target: number, sent:
 }
 
 /**
+ * Why a sea or air force can't go ashore on `tile` of nation `target` at all ('' = it can): a blitz holds the land
+ * (blitz.ts), or the nation is protected (god mode, the tutorial's last tiles). No fight happens and nobody dies;
+ * units.ts sends the troops home.
+ */
+export function landingBlock(state: GameState, target: number, tile: number): string {
+  if (target === 0) return '';
+  if (heldBy(state, tile) > 0) return 'a blitz holds that land';
+  if (isProtected(state, target) || tutorialShielded(state, target)) return 'that nation is protected';
+  return '';
+}
+
+/**
  * Starts an attack from playerId on the OWNER of `tile` (0 = wilderness) with these troops, which are removed
  * from the player's pool. The clicked tile only picks the target and is kept as a UI anchor (focusTile): the whole
  * shared border advances. Validates: land, not own, not allied, target borders the attacker (or amphibious),
@@ -1232,8 +1244,8 @@ function cancelCounter(state: GameState, playerId: number, target: number, sent:
  * pool; no minimum, bordering or attack-count check. The landing tile is captured first, paid like any other tile
  * by the landed troops (if they can't pay, they are lost and the result is not ok); the front then grows from that
  * beachhead, which is a supply source for BEACHHEAD_SUPPLY_SECONDS. A landing on a tile the attacker already owns
- * just puts the troops back in the pool (ok). On any other failure (water, ally, dead target) the troops are
- * untouched and the caller decides what to do with them.
+ * just puts the troops back in the pool (ok). On any other failure (water, ally, dead target, landingBlock) the
+ * troops are untouched and the caller decides what to do with them.
  */
 export function launchAttack(state: GameState, playerId: number, tile: number, troops: Troops, amphibious = false): ActionResult {
   const map = state.map;
@@ -1258,7 +1270,8 @@ export function launchAttack(state: GameState, playerId: number, tile: number, t
     if (areAllied(state, playerId, target)) return { ok: false, reason: sameTeam(state, playerId, target) ? 'You cannot attack a teammate' : 'You cannot attack an ally' };
     const peace = peaceReason(state, playerId, target);
     if (peace) return { ok: false, reason: peace };
-    if (amphibious && heldBy(state, tile) > 0) return { ok: false, reason: 'That land is held by a blitz for now' }; // blitz.ts
+    const blocked = amphibious ? landingBlock(state, target, tile) : '';
+    if (blocked) return { ok: false, reason: `Cannot land: ${blocked}` };
   }
   const tot = total(sent);
   if (!amphibious) {

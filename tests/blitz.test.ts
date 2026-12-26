@@ -1,14 +1,17 @@
 // Blitz (blitz.ts): a tank division's special order with Armor Mastery: rules, held land, cooldown, AI use, hash.
 import { describe, expect, it } from 'vitest';
 import { applyAction } from '../src/sim/actions';
-import { blitzBlock, blitzPreview, heldBy } from '../src/sim/blitz';
+import { blitzBlock, blitzPreview, heldBy, holdTile } from '../src/sim/blitz';
 import { BLITZ, BLITZ_NAME, TICKS_PER_SECOND } from '../src/sim/config';
 import { hashState } from '../src/sim/hash';
+import { computeCoastAndLand } from '../src/sim/mapgen';
 import { updateWarMemory } from '../src/sim/naval2';
 import { tick } from '../src/sim/sim';
-import { setOwner } from '../src/sim/state';
+import { newId, setOwner } from '../src/sim/state';
 import { spawnTankDivision, spearheadPreview } from '../src/sim/tanks';
-import type { Difficulty, GameState, Unit } from '../src/sim/types';
+import { Terrain } from '../src/sim/types';
+import type { Building, Difficulty, GameState, Unit } from '../src/sim/types';
+import { launchParadrop, launchTransport, updateUnits } from '../src/sim/units';
 import { validateAction } from '../server/validate';
 import { claimRect, makeFlatGame } from './helpers';
 
@@ -194,5 +197,56 @@ describe('the button (client/blitzUi.ts)', () => {
     delete d.blitzReady;
     expect(enterBlitz(s, ui, 1, d.id)).toBe('');
     expect(ui.mode).toEqual({ kind: 'blitz', unitId: d.id });
+  });
+});
+
+describe('a force sent at held land comes home', () => {
+  const fly = (s: GameState, type: Unit['type']): void => {
+    for (let k = 0; k < 3000 && s.units.some((u) => u.type === type && u.hp > 0); k++) {
+      updateUnits(s);
+      s.tick++;
+    }
+  };
+
+  it('a transport: every troop back in the pool, nothing taken, and the event says why', () => {
+    const s = makeFlatGame(140, 40, 2, { human: true, seed: 7 });
+    for (let y = 0; y < 40; y++) for (let x = 20; x < 120; x++) s.map.terrain[at(s, x, y)] = Terrain.DeepWater;
+    computeCoastAndLand(s.map);
+    claimRect(s, 1, 0, 0, 19, 39);
+    claimRect(s, 2, 120, 0, 139, 39);
+    s.players[1].gold = 1e6;
+    s.players[1].techs.push('navigation');
+    s.players[1].troops = { infantry: 5000, armor: 0, artillery: 0 };
+    const target = at(s, 120, 20);
+    expect(launchTransport(s, 1, at(s, 19, 20), target, { infantry: 500, armor: 0, artillery: 0 }).ok).toBe(true);
+    holdTile(s, 2, target); // held while the transport is on its way
+    const tr = s.units.find((u) => u.type === 'transport')!;
+    for (let k = 0; k < 3000 && tr.hp > 0; k++) {
+      s.blitzHolds![2] = s.tick + 100; // still held when it gets there
+      updateUnits(s);
+      s.tick++;
+    }
+    expect(heldBy(s, target)).toBe(2);
+    expect(s.map.owner[target]).toBe(2);
+    expect(s.players[1].troops.infantry).toBe(5000);
+    expect(s.events.some((e) => e.message === "Tester's landing turned back: a blitz holds that land. The troops came home")).toBe(true);
+  });
+
+  it('paratroopers: home again, not wiped out', () => {
+    const s = game();
+    const af: Building = { id: newId(s), type: 'airfield', owner: 1, tile: at(s, 30, 20), level: 1, buildLeft: 0, upgradeLeft: 0, fighters: 0, bombers: 0, cooldown: 0, dropCooldown: 0, disabledUntil: 0, hp: 1, queuedLevels: 0 };
+    s.buildings.set(af.id, af);
+    s.map.building[af.tile] = af.id + 1;
+    s.players[1].techs.push('flight');
+    const target = at(s, 80, 20);
+    holdTile(s, 2, target);
+    const res = launchParadrop(s, 1, af.tile, target, 8000);
+    expect(res.ok, res.reason).toBe(true);
+    s.blitzHolds![2] = s.tick + 10000;
+    fly(s, 'transportPlane');
+    expect(s.map.owner[target]).toBe(2);
+    expect(s.players[1].troops.infantry).toBe(50000);
+    expect(s.events.some((e) => /paratroopers turned back: a blitz holds that land/.test(e.message))).toBe(true);
+    expect(s.events.some((e) => /wiped out/.test(e.message))).toBe(false);
   });
 });

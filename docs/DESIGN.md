@@ -349,7 +349,10 @@ straight there at bomber speed and is intercepted like a bomber (SAMs, then figh
 arrival: own or allied land (taken meanwhile) -> the troops come home; otherwise `launchAttack(..., amphibious)`
 from that tile: the tile is captured first (paid like any tile; if they can't pay, the drop is wiped out), then the
 front grows from inside (merging into a running attack on that owner); the drop tile is a beachhead supply source
-for `BEACHHEAD_SUPPLY_SECONDS`. Uses: capital strikes, cutting off pockets (enclaves get annexed), second fronts.
+for `BEACHHEAD_SUPPLY_SECONDS`.
+A sea or air force that can't go ashore at all (`landingBlock`, combat.ts: the land is held by a blitz, or the nation
+is protected by god mode or the tutorial's last tiles) does no fighting: its troops (those left after flak) come home
+and an event says why. Uses: capital strikes, cutting off pockets (enclaves get annexed), second fronts.
 Events: `'paradrop'` to the target at launch ("X is dropping N paratroopers on Y") and on landing.
 `canParadrop(state, id, airfield, tile, troops)` is the preview check.
 
@@ -752,7 +755,8 @@ pillar sticks once a mastery or path upgrade is in; a mastery only jumps the res
   bodies are labelled once, so a route to another sea fails at once; long routes are short A* legs between
   waypoints of a coarse 8x8-block route (weighted A*, Chebyshev heuristic), with a search budget per launch
   (AIs smaller than humans). On arrival it becomes an `Attack` from a 1-tile beachhead (the landing tile is captured
-  first, paid like any tile). Can be sunk. Max 3 at sea per player (+2 per Port, +1 Navigation).
+  first, paid like any tile); at blitz-held land or a protected nation the troops come home instead (`landingBlock`,
+  see Paratroopers), before any mine losses. Can be sunk. Max 3 at sea per player (+2 per Port, +1 Navigation).
 - **Warship** (Port, Navigation): patrols near its port or a set point; attacks enemy ships within `WARSHIP_RANGE`
   (35) tiles; bombards enemy coastal troops within half of it (battleships x2; target search and shots every 5 ticks
   per ship, staggered).
@@ -865,7 +869,7 @@ pillar sticks once a mastery or path upgrade is in; a mastery only jumps the res
   tank division can blitz: it pops a smoke screen at its launch tile (Effect `smokeScreen`) and surges into a spearhead
   at `BLITZ.speedMul` (2) x the head speed and `BLITZ.depthMul` (1.5) x the depth, a band `BLITZ.width` (5) tiles wide,
   losses x `BLITZ.lossMul` (0.6); every tile it takes holds for `BLITZ.holdSeconds` (20) (`state.blitzHolds`, triples
-  tile, owner, until tick, hashed; `heldBy`): attacks don't take it (it is no front tile), landings can't land on it,
+  tile, owner, until tick, hashed; `heldBy`): attacks don't take it (it is no front tile), landings can't land on it (the troops come home),
   other spearheads stop at it and encirclements leave it. Checks (`blitzBlock`, plain reasons for the button): own
   division not in a spearhead, Armor Mastery, recharged (`Unit.blitzReady`, `BLITZ.cooldownSeconds` 120, hashed),
   `BLITZ.minShare` (50%) strength, `BLITZ.oil` (100) oil; the target as for a spearhead (`blitzPreview`). `Unit.blitz`
@@ -1005,7 +1009,8 @@ pillar sticks once a mastery or path upgrade is in; a mastery only jumps the res
   within `CRUISE.shipPick` (3) tiles of a hostile warship or transport the player can see (fog.unitSeen; hidden
   submarines are not seen) aims at it (units.ts `cruiseShipTarget`; `Unit.chase` = the ship, its aim follows the
   ship). A hit within `shipHit` (2) tiles takes `shipDamage` 1.5 hp off a warship (3 hp; battleships more) or sinks a
-  transport with its troops (the ship sink effects and events; veterancy for the firing ship). The preview brackets
+  transport with its troops (the ship sink effects and events; veterancy for the firing ship). If peace, a pact or an
+  alliance with that owner is in force when it arrives, it falls into the sea and the ship is untouched. The preview brackets
   the ship ("Anti-ship cruise missile: -1.5 hp"). AI: fleets and carriers of the nations it fights score next to the
   buildings (carrier 58, battleship 48, warship 34, destroyer 30, submarine 26, a transport with troops 40), two
   missiles at a warship a hit would not sink, one at a transport; never at a human at Easy.
