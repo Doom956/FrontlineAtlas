@@ -109,14 +109,16 @@ describe('watchBarSizes', () => {
     const hud = {
       offsetWidth: width,
       style: { setProperty: (k: string, v: string) => vars.set(k, v), getPropertyValue: () => '1' },
+      hasAttribute: (k: string) => attrs.has(k),
       toggleAttribute: (k: string, on: boolean) => void (on ? attrs.add(k) : attrs.delete(k)),
     };
-    const cluster = { offsetHeight: 130, getBoundingClientRect: () => ({ left: clusterLeft }) };
+    const cluster = { offsetHeight: 130, getBoundingClientRect: () => ({ left: at }) };
+    let at = clusterLeft;
     const bottom = { offsetHeight: 267 };
     const left = { offsetWidth: 244 };
     const ac = new AbortController();
     watchBarSizes({ hud, cluster, bottom, left } as unknown as Parameters<typeof watchBarSizes>[0], ac.signal);
-    return { vars, attrs, ac, disconnect, notify: () => notify() };
+    return { vars, attrs, ac, disconnect, notify: () => notify(), move: (x: number) => ((at = x), notify()) };
   }
 
   it('publishes the measured heights and disconnects when the HUD ends', () => {
@@ -137,6 +139,15 @@ describe('watchBarSizes', () => {
     const far = setup(1280, 406);
     far.notify();
     expect(far.attrs.has('data-top-stack')).toBe(false);
+  });
+
+  it('does not let the standings jump while the clock changes the top bar by a few pixels', () => {
+    const s = setup(903, 270);
+    s.notify();
+    const seen = [262, 265, 268, 263, 266].map((x) => (s.move(x), s.attrs.has('data-top-stack')));
+    expect(seen).toEqual([true, true, true, true, true]);
+    s.move(320); // clearly room again
+    expect(s.attrs.has('data-top-stack')).toBe(false);
   });
 });
 

@@ -27,6 +27,8 @@ import { addKeyLabel, el, flash, setClass, setText, setTip, setVisible, type Hud
 const FIT_LEVELS = 3;
 /** A screen this short (px, a phone held sideways) has no height for a third row on the command bar. */
 const SHORT_HEIGHT = 500;
+/** Kept free (px) beside the quick bar: the widths are measured rounded, the row wraps on their real sum. */
+const ROUNDING = 6;
 
 interface Btn {
   root: HTMLButtonElement;
@@ -194,7 +196,7 @@ export class StrikeBar {
         // a short screen has no height for a third row: the strikes stay beside the quick bar, in More if need be,
         // and only wrap when not even More fits there
         const room = this.roomInRow();
-        avail = sharedRowRoom(room.beside, room.row, more, short, l === FIT_LEVELS - 1);
+        avail = sharedRowRoom(room.beside - ROUNDING, room.row, more, short, l === FIT_LEVELS - 1);
       }
       else avail = maxW - cmd.offsetWidth + content; // what the rest of the bar leaves at this size
       levels.push({ widths, avail, more });

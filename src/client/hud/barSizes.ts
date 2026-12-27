@@ -12,6 +12,9 @@ const PHONE_WIDTH = 640;
 /** Room kept for the More button when strikes are on the bar (they can all move into it). */
 const MORE_W = 48;
 
+/** Extra room (px) the top bar must leave before the standings move back up beside it. */
+const STACK_SLACK = 40;
+
 export interface BarParts {
   hud: HTMLElement;
   cluster: HTMLElement;
@@ -28,7 +31,10 @@ export function watchBarSizes(p: BarParts, signal: AbortSignal): void {
     if (top) p.hud.style.setProperty('--top-h', `${top}px`);
     p.hud.style.setProperty('--bottom-h', `${p.bottom.offsetHeight}px`);
     const ui = parseFloat(p.hud.style.getPropertyValue('--ui')) || 1;
-    const stack = window.innerWidth > PHONE_WIDTH && top > 0 && p.cluster.getBoundingClientRect().left < 12 + p.left.offsetWidth * ui + 8;
+    // the clock and chips change the cluster by a few px all the time: once below it, the standings go back up only
+    // when there is clearly room, so they do not jump
+    const slack = p.hud.hasAttribute('data-top-stack') ? STACK_SLACK : 0;
+    const stack = window.innerWidth > PHONE_WIDTH && top > 0 && p.cluster.getBoundingClientRect().left < 12 + p.left.offsetWidth * ui + 8 + slack;
     p.hud.toggleAttribute('data-top-stack', stack);
   };
   window.addEventListener('resize', measure, { signal });
