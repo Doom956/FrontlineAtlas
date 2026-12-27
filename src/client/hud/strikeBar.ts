@@ -15,7 +15,7 @@
 import type { GameState, Player } from '../../sim/types';
 import { iconDataUrl } from '../icons';
 import { catSpan, pixelIcon, pixelStrike } from './pixelIcons';
-import { fitStrikes, type FitLevel } from './strikeFit';
+import { fitStrikes, sharedRowRoom, type FitLevel } from './strikeFit';
 import { aimMastery, MASTERY, MASTERY_ORDER, masteryAiming, masteryStatus, type MasteryId, type MasteryStatus } from '../masteryStrikes';
 import type { IconId } from '../icons';
 import { aimStrike, allStrikes, salvoKindOf, salvoOf, STRIKE_ORDER, STRIKES, strikeOfMode, strikesRevealed, type StrikeId, type StrikeStatus } from '../strikes';
@@ -25,6 +25,8 @@ import { addKeyLabel, el, flash, setClass, setText, setTip, setVisible, type Hud
 
 /** How many shrink sizes the bar has (data-fit 0 = normal; styles.css). */
 const FIT_LEVELS = 3;
+/** A screen this short (px, a phone held sideways) has no height for a third row on the command bar. */
+const SHORT_HEIGHT = 500;
 
 interface Btn {
   root: HTMLButtonElement;
@@ -165,26 +167,36 @@ export class StrikeBar {
     const host = cmd.parentElement;
     const scale = host && host.offsetWidth ? host.getBoundingClientRect().width / host.offsetWidth : 1;
     const maxW = (window.innerWidth - 24) / (scale || 1);
-    const key = `${vis.map((b) => b.root.dataset.test).join(',')}|${phone ? 'p' : 'd'}|${window.innerWidth}|${scale.toFixed(2)}|${this.level}|${cmd.offsetWidth - this.el.offsetWidth}`;
+    // a bar in two rows above phone width: the strikes share the build row (hud/barSizes.ts)
+    const rows = !phone && cmd.dataset.rows === '2';
+    const mode = phone ? 'p' : rows ? 't' : 'd';
+    const key = `${vis.map((b) => b.root.dataset.test).join(',')}|${mode}|${window.innerWidth}x${window.innerHeight}|${scale.toFixed(2)}|${this.level}|${this.restWidth(cmd, rows)}`;
     if (key === this.fitKey) return;
 
     const gap = parseFloat(getComputedStyle(this.el).columnGap) || 0;
     this.place(vis, vis.length, false); // everything on the bar, More out of the way, to measure
     const levels: FitLevel[] = [];
+    const short = window.innerHeight <= SHORT_HEIGHT;
     for (let l = 0; l < FIT_LEVELS; l++) {
       cmd.dataset.fit = String(l);
       const widths = vis.map((b) => b.root.offsetWidth);
       const content = widths.reduce((a, w) => a + w, 0) + gap * Math.max(0, vis.length - 1);
+      setVisible(this.more, true);
+      setText(this.moreN, String(vis.length));
+      const more = this.more.offsetWidth;
+      setVisible(this.more, false);
       let avail: number;
       if (phone) {
         // the strikes have a row of their own: its inner width
         const cs = getComputedStyle(this.el);
         avail = this.el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      } else avail = maxW - cmd.offsetWidth + content; // what the rest of the bar leaves at this size
-      setVisible(this.more, true);
-      setText(this.moreN, String(vis.length));
-      const more = this.more.offsetWidth;
-      setVisible(this.more, false);
+      } else if (rows) {
+        // a short screen has no height for a third row: the strikes stay beside the quick bar, in More if need be,
+        // and only wrap when not even More fits there
+        const room = this.roomInRow();
+        avail = sharedRowRoom(room.beside, room.row, more, short, l === FIT_LEVELS - 1);
+      }
+      else avail = maxW - cmd.offsetWidth + content; // what the rest of the bar leaves at this size
       levels.push({ widths, avail, more });
     }
     const r = fitStrikes(levels, gap);
@@ -193,8 +205,33 @@ export class StrikeBar {
     this.level = r.level;
     this.place(vis, shown);
     // safety net: the real bar must not pass the screen (a font or a rounding the measure missed)
-    if (!phone) while (shown > 0 && cmd.offsetWidth > maxW + 0.5) this.place(vis, --shown);
-    this.fitKey = `${vis.map((b) => b.root.dataset.test).join(',')}|${phone ? 'p' : 'd'}|${window.innerWidth}|${scale.toFixed(2)}|${this.level}|${cmd.offsetWidth - this.el.offsetWidth}`;
+    if (!phone && !rows) while (shown > 0 && cmd.offsetWidth > maxW + 0.5) this.place(vis, --shown);
+    this.fitKey = `${vis.map((b) => b.root.dataset.test).join(',')}|${mode}|${window.innerWidth}x${window.innerHeight}|${scale.toFixed(2)}|${this.level}|${this.restWidth(cmd, rows)}`;
+  }
+
+  /** The room the rest of the bar takes, for the fit key: in two rows the bar's own width stays put, so the parts
+   *  sharing the strikes' row are counted (a new quick bar button must refit the strikes). */
+  private restWidth(cmd: HTMLElement, rows: boolean): number {
+    if (!rows) return cmd.offsetWidth - this.el.offsetWidth;
+    const room = this.roomInRow();
+    return Math.round(room.row - room.beside);
+  }
+
+  /** Two-row bar: what the build row leaves beside the quick bar, and what a whole row holds. */
+  private roomInRow(): { beside: number; row: number } {
+    const row = this.el.parentElement!;
+    const sides = (e: Element): number => {
+      const cs = getComputedStyle(e);
+      return (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    };
+    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const whole = row.clientWidth - sides(row);
+    let used = sides(this.el);
+    for (const c of row.children) {
+      const w = c === this.el ? 0 : (c as HTMLElement).offsetWidth;
+      if (w) used += w + gap;
+    }
+    return { beside: whole - used, row: whole - sides(this.el) };
   }
 
   /** The first `shown` buttons in the row, the rest in the tray; More (with the count) only when the tray has any. */

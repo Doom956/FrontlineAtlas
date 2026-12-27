@@ -35,6 +35,7 @@ import { AlertStack, AlertsPage, MapPing } from './hud/alerts';
 import { GuideController } from './guide/guide';
 import { tutorialUiFacts } from './tutorial/controller';
 import { Cluster } from './hud/cluster';
+import { watchBarSizes } from './hud/barSizes';
 import { ModChips } from './hud/modChips';
 import { CommandBar, techNear } from './hud/commandBar';
 import { el, setText, setVisible, type DrawerId, type HudCtx, type UnitProbe } from './hud/dom';
@@ -449,6 +450,8 @@ export class Hud {
     this.gameOver = el('div', 'modal gameover hidden');
 
     this.el.append(this.ping.el, left, this.cluster.el, this.modChips.el, this.drawer.el, bottom, top, this.pauseBanner, this.tooltip.card, this.tooltip.odds, this.unitCard.el, this.radial.el, this.help, this.gameOver, this.tip);
+    // the standings, drawers and messages are placed from the measured bar sizes (hud/barSizes.ts)
+    watchBarSizes({ hud: this.el, cluster: this.cluster.el, bottom, left }, this.ac.signal);
     // after "Continue playing": the recorded winner in the top-right cluster
     this.cluster.el.append(this.victoryChip.el);
     this.victoryChip.onOpen = () => {

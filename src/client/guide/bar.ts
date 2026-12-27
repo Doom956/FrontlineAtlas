@@ -38,6 +38,8 @@ const LAYOUT_MS = 250;
 const SETTLE_MS = 90;
 /** Room (px) the top strip needs for the one-line chip (its height plus the margin above and below). */
 const CHIP_ROOM = 36 + 12 + 4;
+/** Beside a panel with less room than this (px) the text takes its own line, the buttons below it. */
+const WRAP_ROOM = 520;
 
 type Box = { left: number; right: number; top: number; bottom: number };
 
@@ -264,20 +266,24 @@ export class GuideBar {
       for (const p of panels) if (!sides.has(p.el)) keep.push(p.box);
       top = !narrow && (room < 320 || keep.some((b) => overlaps(bottomBox, b)));
       setClass(this.bar, 'top', top);
+      setClass(this.bar, 'tight', !narrow && !top && squeezed && room / k < WRAP_ROOM);
       if (!top) setClass(this.bar, 'chip', false);
       if (top) {
         // the free strip at the top between the standings and the cluster
         const lb = document.querySelector<HTMLElement>('.hud .lb')?.getBoundingClientRect();
         const cl = document.querySelector<HTMLElement>('.hud .cluster')?.getBoundingClientRect();
         const l = (lb && lb.width ? lb.right - host.left : 0) + 12;
-        const r = (cl && cl.width ? cl.left - host.left : vw) - 12;
+        // the top bar wraps over the standings' column on a small window: the strip is then under it
+        const stacked = !!this.el.closest('.hud[data-top-stack]');
+        const y = stacked && cl && cl.height ? Math.round(cl.bottom - host.top + 8) : 12;
+        const r = (!stacked && cl && cl.width ? cl.left - host.left : vw) - 12;
         // a strip too narrow for a full bar while a panel is open: a small chip that stays inside it (never over the
         // cluster's buttons); with no panel open the bar keeps its usual minimum width
         const squeezeChip = r - l < 260 && panels.length > 0;
         const w = squeezeChip ? Math.max(150, r - l) : Math.max(260, Math.min(720, r - l));
         const x0 = Math.round(l + Math.max(0, (r - l - w) / 2));
         this.bar.style.left = `${x0}px`;
-        this.bar.style.top = '12px';
+        this.bar.style.top = `${y}px`;
         this.bar.style.bottom = '';
         this.bar.style.maxWidth = `${Math.round(w)}px`;
         // never over an open panel: the room above the highest panel that reaches under the strip. The bar keeps its
@@ -291,10 +297,10 @@ export class GuideBar {
           this.bar.classList.remove('chip');
           this.topH = this.bar.offsetHeight;
         }
-        const need = this.topH + 12 + 6;
+        const need = this.topH + y + 6;
         const chip = squeezeChip || avail < need;
         setClass(this.bar, 'chip', chip);
-        away = avail < CHIP_ROOM;
+        away = avail < CHIP_ROOM + y - 12;
       } else {
         this.bar.style.left = squeezed ? `${Math.round(mid)}px` : '50%';
         this.bar.style.top = '';
@@ -304,6 +310,11 @@ export class GuideBar {
     }
 
     setClass(this.el, 'tucked', tucked || away);
+    // small screens: the aiming line (salvo sizes, Cancel) comes first, so a box lying on it gives way
+    let yields = false;
+    const chip = narrow || vh <= 500 ? document.querySelector<HTMLElement>('.modechip:not(.hidden)')?.getBoundingClientRect() : null;
+    if (chip && chip.width > 0) yields = overlaps(rel(chip), rel(this.bar.getBoundingClientRect()));
+    setClass(this.bar, 'yield', yields);
     // what the next frames (the tile ring moving with the camera) work from until the next measurement
     const barR = rel(this.bar.getBoundingClientRect());
     const keepOut: Box[] = [];
