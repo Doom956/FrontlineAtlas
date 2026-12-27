@@ -292,6 +292,7 @@ export function applyAdmin(state: GameState, senderId: number, a: AdminAction): 
       if (!Object.prototype.hasOwnProperty.call(BUILDINGS, type)) return FAIL('Unknown building');
       if (isWater(state.map.terrain[tile])) return FAIL('Buildings go on land');
       if (type === 'port' && !state.map.coastal[tile]) return FAIL('Ports go on the coast');
+      if (!p.alive) return FAIL('That player is eliminated: revive them first');
       if (state.map.owner[tile] !== pid) setOwner(state, tile, pid);
       const old = buildingAt(state, tile);
       if (old) destroyBuilding(state, old);
@@ -361,6 +362,7 @@ export function applyAdmin(state: GameState, senderId: number, a: AdminAction): 
     }
     case 'spawnWarship': {
       if (!isWater(state.map.terrain[tile])) return FAIL('Click a water tile');
+      if (!p.alive) return FAIL('That player is eliminated: revive them first');
       spawnWarshipAt(state, pid, tile, tile);
       return OK;
     }

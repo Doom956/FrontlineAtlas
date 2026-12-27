@@ -989,11 +989,11 @@ describe('relay server: reconnects and endings', () => {
     await g.take('gameStart');
     return { h, g, code };
   }
-  /** The same player on a new socket; returns it and the welcome's `resumed`. */
-  async function back(old: TestClient, name: string): Promise<{ c: TestClient; resumed: string | null }> {
+  /** The same player on a new socket (`holds`: the same page, still holding that game); returns the welcome's `resumed`. */
+  async function back(old: TestClient, name: string, holds?: string): Promise<{ c: TestClient; resumed: string | null }> {
     const c = await TestClient.connect(srv.wsUrl);
     c.clientId = old.clientId;
-    const { resumed } = await c.hello(name);
+    const { resumed } = await c.hello(name, holds ? { resume: { code: holds, haveTurns: 0 } } : {});
     return { c, resumed };
   }
   /** Both players report player 1 as the winner. */
@@ -1039,7 +1039,7 @@ describe('relay server: reconnects and endings', () => {
     await stranger.hello('New');
     stranger.send({ type: 'joinLobby', code });
     expect((await stranger.take('error')).code).toBe('started');
-    const { c: h2, resumed } = await back(h, 'Host');
+    const { c: h2, resumed } = await back(h, 'Host', code);
     expect(resumed).toBe(code);
     await h2.take('gameStart');
     expect(await h2.take('pauseState')).toMatchObject({ paused: false, host: 1 });
@@ -1047,6 +1047,20 @@ describe('relay server: reconnects and endings', () => {
     h2.send({ type: 'intent', action: { type: 'continueGame' } });
     expect(await h2.take('gameContinued')).toMatchObject({ by: 1 });
     for (const x of [h2, stranger]) await x.close();
+  });
+
+  it('a freshly loaded page is not thrown back into a finished game, but can still join it by code', async () => {
+    const { h, g, code } = await game();
+    await win(h, g);
+    await g.close();
+    const { c: g2, resumed } = await back(g, 'Guest');
+    expect(resumed).toBeNull();
+    await g2.take('lobbyList');
+    expect(g2.has('gameStart')).toBe(false);
+    g2.send({ type: 'joinLobby', code });
+    await g2.take('gameStart');
+    expect(await g2.take('gameOver')).toMatchObject({ reason: 'finished', winner: 1 });
+    for (const x of [h, g2]) await x.close();
   });
 
   it('leaving after the end stays left when the host continues', async () => {

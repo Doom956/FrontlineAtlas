@@ -42,7 +42,9 @@ turns follow the last one. Spectators join a running game by its code the same w
 After that `gameStart`, a reconnecting seat always gets `pauseState` (paused or not, with the current host), so a
 client that kept the game drops an old pause and a reloaded page learns again whether it is the host. A game that has
 already ended (while its room is kept) takes back only a seat that lost its connection: it also gets the `gameOver`
-again, so the host can still press Continue playing. New joiners and seats that left are refused.
+again, so the host can still press Continue playing. New joiners and seats that left are refused. On its own
+(`hello`) the server resumes a finished game only when `hello.resume` names it, that is for a page that still holds
+the game; a freshly loaded page lands on the lobby list and can get the ending by joining the code.
 
 ### Files
 
@@ -55,7 +57,7 @@ again, so the host can still press Continue playing. New joiners and seats that 
 | `src/client/chat/` | chat: `store.ts` (messages, unread, mutes, chat off), `view.ts` (button, panel, quick chat) |
 | `server/chat.ts`, `server/chatWords.ts` | chat text cleaning, the word filter and its list, the chat rate limit |
 | `src/client/hud/mpStatus.ts` | in-game status line (connection, ping, players) and banners (reconnecting, catching up, out of sync) |
-| `server/server.ts` | `startServer(options)`: HTTP (static client, `/health`) + WebSocket upgrade on `/ws` |
+| `server/server.ts` | `startServer(options)`: HTTP (static client, streamed from disk, `/health`) + WebSocket upgrade on `/ws` |
 | `server/hub.ts` | connections, `hello`, rate limits, timeouts, lobby list, public lobby scheduler |
 | `server/room.ts` | one lobby/game: members, host controls, start, turn loop, hash votes, game-over votes |
 | `server/validate.ts` | hand-written validators for every client message and every `Action` |
@@ -79,7 +81,7 @@ JSON text frames, each an object with a `type`. Max 16 KB per client message.
 | `hello` | `protocol, name, color [r,g,b], clientId, build?, resume?` | first message. `clientId`: random 16-64 chars (`makeClientId()`), kept in localStorage; it *is* your seat. `build`: client build id; a lobby only accepts one build. `resume {code, haveTurns}`: the game this client still holds; the catch-up starts at `haveTurns` |
 | `createLobby` | `settings?` (`LobbySettingsPatch`: any `LobbySettings` fields, `modifiers` partial) | private lobby, you are the host |
 | `joinLobby` | `code, spectate?, haveTurns?` | 6-character code; a running game makes you a spectator unless you have a seat there. For the room you are already in it only resends the lobby state |
-| `leaveLobby` | | before the start you lose the place; in a game your nation stays (rejoin by code; a reconnect no longer puts you back, also after the game ended). A client that could not get it to the server sends it again at the next connect (until it joins that code again; kept in memory, not across a page reload). A game every player has left ends at once |
+| `leaveLobby` | | before the start you lose the place; in a game your nation stays (rejoin by code; a reconnect no longer puts you back, also after the game ended). A client that could not get it to the server (Leave pressed in a lobby or a game while the connection is down) sends it again at the next connect and ignores that lobby or game until it joins the code again (kept in memory, not across a page reload). A `joinLobby` for another code sent as soon as the connection is up (an invite link) wins over the seat `welcome` put you back into: the client ignores the old `gameStart` / `lobbyState` (if the new code does not exist, it reconnects and gets the old seat back). A game every player has left ends at once |
 | `updateLobbySettings` | `settings` | host, private, before start |
 | `setTeam` | `team` (0 = auto) | teams mode, before start |
 | `kick` | `memberId` | host, private, before start |
@@ -138,7 +140,8 @@ for the turn: about 100-200 ms of delay, no prediction). After a `catchUp`, the 
   (sum of channel differences up to 100) are replaced by a free palette colour at the start. Players who dropped out before the start lose their place.
 - A disconnected player keeps a lobby place for 30 s and a game seat for the whole game (the nation idles meanwhile).
   A game with no connected player ends after 60 s, a game every player has left (`leaveLobby`, another lobby) at
-  once; every game ends after 4 hours. A reconnect resumes the room you were in most recently, never a game you left.
+  once; every game ends after 4 hours. A reconnect resumes the room you were in most recently, never a game you left
+  (and a finished one only for a page that still holds it).
 - The game-over vote is counted again as time passes, so a player who dropped stops blocking the end after 3 minutes
   without anyone resending their report.
 
@@ -335,7 +338,8 @@ nothing else; the server forgets it when it closes. No server, no network, a ref
 sockets) or a server of another version just means no link: the game plays the same and shows nothing. It retries 5 s
 doubling to 5 min and stops while the tab has been hidden for 10 minutes. The Games tab lists these games under
 **Single player** (nation, map, minutes played, land share; no view of their map) with **Make target** and
-**Message**; Announce and Effects then offer "Single player: <nation>" and "All single-player games", and "Every
+**Message**; **Watch** there rebuilds the game on the owner's screen from its setup and order log, and ends with a
+plain note if the owner's connection drops (press Watch again). Announce and Effects then offer "Single player: <nation>" and "All single-player games", and "Every
 screen on the server" reaches them too. Everything that needs no tile works there: banners, messages, countdown,
 confetti, fireworks, shake and every prank. Their game never changes. How to play tells players in one line that
 single-player games connect while online so they can receive announcements.

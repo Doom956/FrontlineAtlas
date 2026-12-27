@@ -502,7 +502,10 @@ export class MultiplayerScreen {
   }
 
   private leave(): void {
-    this.hooks.net().send({ type: 'leaveLobby' });
+    // leaveGame remembers it: a Leave pressed while the connection is down is sent again, not lost
+    const net = this.hooks.net();
+    if (this.lobby) net.leaveGame(this.lobby.code);
+    else net.send({ type: 'leaveLobby' });
     this.lobby = null;
     rememberActiveLobby(null);
     this.showBrowse();

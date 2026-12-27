@@ -64,4 +64,88 @@ describe('leaving a game while the connection is down', () => {
     const again = connect('ABCDEF');
     expect(again.sent.some((m) => m.type === 'leaveLobby')).toBe(false);
   });
+
+  const start = (): { got: ServerMessage[]; open: () => FakeSocket } => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    net = new NetClient({ name: 'A', color: [1, 2, 3] }, 'ws://test/ws');
+    const got: ServerMessage[] = [];
+    net.on((m) => got.push(m));
+    const open = (): FakeSocket => {
+      net!.reconnectNow();
+      FakeSocket.last.onopen?.();
+      return FakeSocket.last;
+    };
+    return { got, open };
+  };
+
+  it('a lobby left while offline is not shown again', () => {
+    const { got, open } = start();
+    open().receive(welcome(null));
+    FakeSocket.last.readyState = 3;
+    net!.leaveGame('ABCDEF');
+    got.length = 0;
+    const s = open();
+    s.receive(welcome('ABCDEF'));
+    s.receive({ type: 'lobbyState', code: 'ABCDEF' });
+    s.receive({ type: 'chatHistory', code: 'ABCDEF' });
+    expect(got.map((m) => m.type)).toEqual(['welcome']);
+    expect(s.sent.some((m) => m.type === 'leaveLobby')).toBe(true);
+  });
+
+  it('a join made right after connecting wins over the resumed game, without leaving the new lobby', () => {
+    const { got, open } = start();
+    const off = net!.onStatus((st) => {
+      if (st === 'online') net!.send({ type: 'joinLobby', code: 'NEWNEW' });
+    });
+    const s = open();
+    s.receive(welcome('ABCDEF'));
+    off();
+    s.receive(gameStart);
+    s.receive({ type: 'lobbyState', code: 'NEWNEW' });
+    expect(got.map((m) => m.type)).toEqual(['welcome', 'lobbyState']);
+    expect(s.sent.map((m) => m.type)).not.toContain('leaveLobby');
+  });
+
+  it('a stale invite link does not strand the player outside the seat the server still holds', () => {
+    const { got, open } = start();
+    const off = net!.onStatus((st) => {
+      if (st === 'online') net!.send({ type: 'joinLobby', code: 'GONEGO' });
+    });
+    const s = open();
+    s.receive(welcome('ABCDEF'));
+    off();
+    s.receive(gameStart);
+    s.receive({ type: 'error', code: 'notFound' });
+    const again = FakeSocket.last;
+    expect(again).not.toBe(s);
+    again.onopen?.();
+    again.receive(welcome('ABCDEF'));
+    again.receive(gameStart);
+    expect(got.map((m) => m.type)).toEqual(['welcome', 'error', 'welcome', 'gameStart']);
+    expect(again.sent.map((m) => m.type)).not.toContain('leaveLobby');
+  });
+
+  it('a join made after the resumed lobby was shown forgets nothing', () => {
+    const { got, open } = start();
+    const s = open();
+    s.receive(welcome('ABCDEF'));
+    s.receive({ type: 'lobbyState', code: 'ABCDEF' });
+    net!.send({ type: 'joinLobby', code: 'NEWNEW' }); // refused: the server keeps us where we are
+    s.receive({ type: 'lobbyState', code: 'ABCDEF' });
+    expect(got.filter((m) => m.type === 'lobbyState')).toHaveLength(2);
+  });
+
+  it('a left seat is left before a join sent on connect, so it does not undo that join', () => {
+    const { open } = start();
+    open().receive(welcome(null));
+    FakeSocket.last.readyState = 3;
+    net!.leaveGame('ABCDEF');
+    const off = net!.onStatus((st) => {
+      if (st === 'online') net!.send({ type: 'joinLobby', code: 'NEWNEW' });
+    });
+    const s = open();
+    s.receive(welcome('ABCDEF'));
+    off();
+    expect(s.sent.map((m) => m.type).filter((t) => t === 'leaveLobby' || t === 'joinLobby')).toEqual(['leaveLobby', 'joinLobby']);
+  });
 });

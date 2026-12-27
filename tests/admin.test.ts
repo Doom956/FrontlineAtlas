@@ -125,6 +125,20 @@ describe('owner console: operations', () => {
     expect(admin(s, { op: 'spawnWarship', tile: at(s, 2, 2) }).ok).toBe(true);
   });
 
+  it('an eliminated nation gets no building or warship', () => {
+    const s = game();
+    admin(s, { op: 'eliminate', player: 3 });
+    const land = at(s, 30, 10);
+    const owner = s.map.owner[land];
+    s.map.terrain[at(s, 2, 2)] = Terrain.DeepWater;
+    const units = s.units.length;
+    expect(admin(s, { op: 'placeBuilding', player: 3, key: 'city', tile: land }).reason).toMatch(/eliminated/);
+    expect(admin(s, { op: 'spawnWarship', player: 3, tile: at(s, 2, 2) }).reason).toMatch(/eliminated/);
+    expect(s.map.owner[land]).toBe(owner);
+    expect(buildingAt(s, land)).toBeUndefined();
+    expect(s.units.length).toBe(units);
+  });
+
   it('territory, capital, diplomacy, doctrine', () => {
     const s = game();
     admin(s, { op: 'paintTiles', player: 1, tile: at(s, 30, 15), amount: 3 });
