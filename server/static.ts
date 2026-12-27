@@ -2,9 +2,10 @@
 // can't leave the folder, unknown paths without an extension get index.html. A single byte range is answered (206):
 // Safari only streams <audio> (the music) from a server that does.
 
-import { readFile, stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -54,29 +55,43 @@ export async function serveStatic(root: string, req: IncomingMessage, res: Serve
     file = join(base, 'index.html');
     if (!(await isFile(file))) return false;
   }
-  const body = await readFile(file);
-  const ext = extname(file).toLowerCase();
-  const head = {
-    'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
-    'X-Content-Type-Options': 'nosniff',
-    'Accept-Ranges': 'bytes',
-  };
-  const range = byteRange(req.headers.range, body.length);
-  if (range === 'bad') {
-    res.writeHead(416, { ...head, 'Content-Range': `bytes */${body.length}` });
-    res.end();
+  // The file is streamed, never read whole: a client that does not read its answer costs one small buffer. Opening it
+  // before the headers go out means a file removed just now is a plain 404, and one removed later is still sent.
+  const handle = await open(file, 'r').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  if (!handle) return false;
+  let streaming = false;
+  try {
+    const size = (await handle.stat()).size;
+    const ext = extname(file).toLowerCase();
+    const head = {
+      'Content-Type': TYPES[ext] ?? 'application/octet-stream',
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+      'Accept-Ranges': 'bytes',
+    };
+    const range = byteRange(req.headers.range, size);
+    if (range === 'bad') {
+      res.writeHead(416, { ...head, 'Content-Range': `bytes */${size}` });
+      res.end();
+      return true;
+    }
+    const [from, to] = range ?? [0, size - 1];
+    if (range) res.writeHead(206, { ...head, 'Content-Length': to - from + 1, 'Content-Range': `bytes ${from}-${to}/${size}` });
+    else res.writeHead(200, { ...head, 'Content-Length': size });
+    if (req.method === 'HEAD' || size === 0) {
+      res.end();
+      return true;
+    }
+    // pipeline closes the file when the answer is done, and when the client goes away halfway
+    pipeline(handle.createReadStream({ start: from, end: to }), res, () => {});
+    streaming = true;
     return true;
+  } finally {
+    if (!streaming) await handle.close();
   }
-  if (range) {
-    const [a, b] = range;
-    res.writeHead(206, { ...head, 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${body.length}` });
-    res.end(req.method === 'HEAD' ? undefined : body.subarray(a, b + 1));
-    return true;
-  }
-  res.writeHead(200, { ...head, 'Content-Length': body.length });
-  res.end(req.method === 'HEAD' ? undefined : body);
-  return true;
 }
 
 /** A single "bytes=a-b" range (a-, -n too) of a body `size` long: [first, last], null for none or several, 'bad'. */

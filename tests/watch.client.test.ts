@@ -63,6 +63,19 @@ describe('watch: deterministic rebuild from the stream', () => {
     expect(hashState(wg.state!)).toBe(ref.hash);
   });
 
+  it('keeps the history tick that arrived while the game was still being built', async () => {
+    // a world map: only that build waits for a download, so frames can arrive first
+    const set: GameSettings = { ...settings(), map: { kind: 'world', id: 'europe' } };
+    const wg = new WatchGame(set);
+    wg.add([], 40, true, true); // before loading resolves
+    await wg.loading;
+    wg.pump(7);
+    expect(wg.caughtUp).toBe(false);
+    wg.pump(10_000);
+    expect(wg.state!.tick).toBe(40);
+    expect(wg.caughtUp).toBe(true);
+  });
+
   it('matches after catching up, then following live batches (sliced pump, idle ticks included)', async () => {
     const set = settings();
     const start = createGame(set, null);

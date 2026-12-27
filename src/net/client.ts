@@ -112,8 +112,12 @@ export class NetClient {
   private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private resume: (() => ResumeInfo | null) | null = null;
-  /** games left on this page (not joined again since): the server may not have heard it */
+  /** games and lobbies left on this page (not joined again since): the server may not have heard it */
   private leftGames = new Set<string>();
+  /** the seat the last welcome put us back into, until its lobbyState or gameStart is passed on */
+  private resumedCode: string | null = null;
+  /** that seat's code while another join is unanswered: if the join finds nothing, we are still in the seat */
+  private superseded: string | null = null;
 
   constructor(
     private identity: NetIdentity,
@@ -211,11 +215,12 @@ export class NetClient {
   }
 
   /**
-   * Leaves a game for good. Offline (or on a dead socket) the server never hears it and puts us back on the next
-   * connect: then leaveLobby is sent again and that game's gameStart is not passed on.
+   * Leaves a game or lobby for good. Offline (or on a dead socket) the server never hears it and puts us back on the
+   * next connect: then leaveLobby is sent again and nothing of that game or lobby is passed on.
    */
   leaveGame(code: string): void {
     this.leftGames.add(code);
+    if (this.superseded === code) this.superseded = null;
     this.send({ type: 'leaveLobby' });
   }
 
@@ -225,7 +230,16 @@ export class NetClient {
     if (!ws || ws.readyState !== WebSocket.OPEN || (this.status !== 'online' && msg.type !== 'hello')) return false;
     try {
       ws.send(JSON.stringify(msg));
-      if (msg.type === 'joinLobby') this.leftGames.delete(msg.code); // back on purpose
+      if (msg.type === 'joinLobby') {
+        // another code asked for before the seat we were put back into was shown (an invite link): the new one wins
+        // (the server leaves the old seat itself, so no leaveLobby here: it would undo this join)
+        if (this.resumedCode && this.resumedCode !== msg.code) {
+          this.superseded = this.resumedCode;
+          this.leftGames.add(this.resumedCode);
+        }
+        this.resumedCode = null;
+        this.leftGames.delete(msg.code); // back on purpose
+      }
       return true;
     } catch {
       return false;
@@ -328,15 +342,18 @@ export class NetClient {
       this.welcomeTimer = null;
       this.clockOffset = msg.serverTime - Date.now();
       this.attempts = 0;
+      // Before anyone hears we are online: a join sent from a status listener must come after this leaveLobby.
+      if (msg.resumed && this.leftGames.has(msg.resumed)) {
+        this.ws?.send(JSON.stringify({ type: 'leaveLobby' } satisfies ClientMessage));
+        msg = { ...msg, resumed: null };
+      }
+      this.resumedCode = msg.resumed;
+      this.superseded = null;
       this.setStatus('online');
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => this.ping(), PING_INTERVAL_MS);
       this.ping();
-      if (msg.resumed && this.leftGames.has(msg.resumed)) {
-        this.send({ type: 'leaveLobby' });
-        msg = { ...msg, resumed: null };
-      }
-    } else if (msg.type === 'gameStart' && this.leftGames.has(msg.code)) {
+    } else if ((msg.type === 'gameStart' || msg.type === 'lobbyState' || msg.type === 'chatHistory') && this.leftGames.has(msg.code)) {
       return;
     } else if (msg.type === 'pong') {
       if (typeof msg.t === 'number') {
@@ -351,6 +368,18 @@ export class NetClient {
     } else if (msg.type === 'error' && msg.code === 'version') {
       console.warn(msg.message);
     }
+    if (msg.type === 'gameStart' || msg.type === 'lobbyState') {
+      if (msg.code === this.resumedCode) this.resumedCode = null;
+      this.superseded = null; // the join went through
+    }
+    // The join found no such lobby (a stale invite link), so the server still has us in the seat we ignored: take it
+    // back with a new connection, which sends it all again.
+    let back = false;
+    if (msg.type === 'error' && this.superseded) {
+      back = msg.code === 'notFound';
+      if (back) this.leftGames.delete(this.superseded);
+      this.superseded = null; // any other refusal: the server has left that seat
+    }
     for (const fn of this.listeners) {
       try {
         fn(msg);
@@ -358,6 +387,7 @@ export class NetClient {
         console.error('Message handler failed', msg.type, err);
       }
     }
+    if (back) this.reconnectNow();
   }
 
   private ping(): void {

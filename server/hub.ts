@@ -707,6 +707,8 @@ export class Hub implements RoomHost {
     let seatAt = -Infinity;
     for (const r of this.rooms.values()) {
       const m = r.resumable(s.clientId);
+      // A finished game goes back only to a page that still holds it (its socket dropped), never to one just loaded.
+      if (r.phase === 'over' && msg.resume?.code !== r.code) continue;
       if (m && m.attachedAt > seatAt) {
         seat = r;
         seatAt = m.attachedAt;

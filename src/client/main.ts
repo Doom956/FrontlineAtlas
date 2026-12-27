@@ -228,6 +228,8 @@ function onNetMessage(msg: ServerMessage): void {
     if (watchCtl && watchCtl.spId === msg.spId) leaveWatch(msg.reason || 'Watching ended', false);
     return;
   }
+  // a new connection: the server stopped the stream with the old one, so the view would never move again
+  if (msg.type === 'welcome' && watchCtl?.game) leaveWatch('Connection lost: watching ended', false);
   // a single-player game on screen gets its broadcasts through its own link (spLink): not twice
   if (!(spLink.online && session?.human && !session.mp)) broadcast.handle(msg);
   if (msg.type === 'lobbyState') lobbyCodeNow = msg.code;

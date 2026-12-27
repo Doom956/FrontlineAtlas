@@ -40,7 +40,8 @@ export class WatchGame {
       let preloaded: MapData | null = null;
       if (this.settings.map.kind === 'world') preloaded = await loadWorldMap(this.settings.map.id);
       this.state = createGame(this.settings, preloaded);
-      this.target = this.state.tick;
+      // the history may have arrived while the map loaded: its tick stays the goal
+      this.target = Math.max(this.target, this.state.tick);
     } catch (err) {
       console.error('Watch: could not build the game', err);
       this.loadError = 'This game could not be rebuilt in this version.';

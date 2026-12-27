@@ -73,6 +73,7 @@
 //   `hello.resume {code, haveTurns}` (haveTurns = the next turn number you need): the catch-up then starts there
 //   instead of at turn 0. A catch-up may come as several `catchUp` messages in a row (each starts where the previous
 //   ended); live `turn`s follow the last one. A game you left with `leaveLobby` is not resumed (rejoin by code).
+//   A finished game is resumed only when `hello.resume` names it (a dropped socket, not a freshly loaded page).
 // - Game construction from `gameStart`: createGame-like, with every `playerSlots` entry a human, ids 1..H in that
 //   order (playerSlots[i].playerId === i + 1), then `settings.aiCount` AI nations (ids H+1 .. H+aiCount), then the
 //   tribes. `settings` is the full GameSettings (seed included): `settings.humans` lists the seats (name, colour,
