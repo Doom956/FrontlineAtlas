@@ -2,6 +2,19 @@
 
 The big rounds of work, newest first. Each one was merged to `main` and deployed to the live game.
 
+## 2026-12-26 · Bug hunt, second part (13 fixes)
+
+- Phones and tablets: the top bar and the command bar wrap instead of running off the screen (a phone held sideways, a
+  tablet upright); the standings, drawers, messages and the tutorial card follow their real height; hints and
+  connection messages show their whole text; the nation card's buttons and the aiming line are no longer covered.
+- Online: a page opened after a game ended is not put back into that finished game, and an invite link wins over an
+  old seat; Leave pressed in a lobby while the connection is down is remembered.
+- Server: files are streamed from disk, so downloads nobody reads no longer fill the memory.
+- Owner console: watching a single-player game no longer stays at the start or freezes after a lost connection; no
+  buildings or warships for an eliminated nation.
+- The multiplayer browser tests no longer depend on how the two players' economies grow.
+- Multiplayer version 30 (saved games from before cannot be continued).
+
 ## 2026-12-26 · Bug hunt (35 fixes)
 
 - Online: a reconnect shows the real pause, keeps the host's buttons and no longer refuses orders after the host

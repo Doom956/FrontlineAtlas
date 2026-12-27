@@ -159,7 +159,8 @@ export type { GameMode };
 // cruise missiles spare a ship whose owner made peace or an alliance mid-flight; the Counteroffensive stays on the
 // nation it was launched at (new Player.counterPushFoe); carrier kills start the long stealth bomber wait; any destroyer
 // in reach sweeps mines for a landing.
-export const PROTOCOL_VERSION = 29;
+// 30: the owner console places no building or warship for an eliminated nation.
+export const PROTOCOL_VERSION = 30;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;
 /** Longest chat message (characters, after cleaning). */
