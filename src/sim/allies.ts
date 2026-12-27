@@ -270,8 +270,8 @@ export function allyRefusal(state: GameState, ally: number, from: number, kind: 
   if (isTribe(a)) return kind === 'aid' ? 'a tribe has nothing to spare' : 'a tribe does not go to war';
   if (a.isHuman) return 'players decide for themselves';
   const op = state.opinion[ally]?.[from] ?? 0;
-  // Diplomatic Corps and funding (spending.ts) lower the trust needed.
-  if (op < helpOpinionNeeded(a) - allyTrustDiscount(state, ally, from)) return `it does not trust ${f.isHuman ? 'you' : f.name} enough`;
+  // Diplomatic Corps and funding (spending.ts) lower the trust needed; teammates need none.
+  if (!sameTeam(state, ally, from) && op < helpOpinionNeeded(a) - allyTrustDiscount(state, ally, from)) return `it does not trust ${f.isHuman ? 'you' : f.name} enough`;
   const home = total(a.troops);
   const inc = incomingTroops(state, ally);
   if (inc > home * 0.8 && inc > MIN_ATTACK_TROOPS * 10) return 'it is fighting for its own survival';

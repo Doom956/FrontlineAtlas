@@ -12,6 +12,9 @@ The big rounds of work, newest first. Each one was merged to `main` and deployed
 - Server: files are streamed from disk, so downloads nobody reads no longer fill the memory.
 - Owner console: watching a single-player game no longer stays at the start or freezes after a lost connection; no
   buildings or warships for an eliminated nation.
+- Teams: AI nations plan with their teammates as allies. They no longer pick a teammate as the next target, join a
+  teammate's war or send troops unasked, and never refuse a teammate for lack of trust.
+- AI atom bombs are not aimed where the blast would reach a teammate's or an ally's land.
 - The multiplayer browser tests no longer depend on how the two players' economies grow.
 - Multiplayer version 30 (saved games from before cannot be continued).
 

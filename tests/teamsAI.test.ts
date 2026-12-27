@@ -2,6 +2,7 @@
 // atom bombs spare the land of teammates and allies.
 import { describe, expect, it } from 'vitest';
 import { applyAction } from '../src/sim/actions';
+import { allyStatus } from '../src/sim/allies';
 import { markBuildingsChanged } from '../src/sim/buildings';
 import { ATOM_RADIUS, TICKS_PER_SECOND } from '../src/sim/config';
 import { formAlliance } from '../src/sim/diplomacy';
@@ -67,6 +68,23 @@ describe('AI teammates', () => {
     };
     expect(run([1, 2, 1]).some((m) => /^AI 3 (joins your war|sent you)/.test(m))).toBe(true);
     expect(run([1, 2, 3])).toEqual([]); // another team: not its fight
+  });
+});
+
+describe('asking a teammate', () => {
+  it('is never refused for lack of trust, an ally outside the team still can be', () => {
+    const ask = (teams: number[]): string => {
+      const s = teamGame(90, 30, teams, true);
+      claimRect(s, 1, 0, 0, 29, 29);
+      claimRect(s, 2, 30, 0, 59, 29);
+      claimRect(s, 3, 60, 0, 89, 29);
+      for (const p of s.players) if (p.id > 0) p.troops = inf(80000);
+      if (teams[2] !== teams[0]) formAlliance(s, 1, 3);
+      s.opinion[3][1] = -60;
+      return allyStatus(s, 1, 3).reason;
+    };
+    expect(ask([1, 2, 1])).toMatch(/is ready to help/);
+    expect(ask([1, 2, 3])).toMatch(/does not trust you enough/);
   });
 });
 
