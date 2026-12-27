@@ -159,7 +159,8 @@ export type { GameMode };
 // cruise missiles spare a ship whose owner made peace or an alliance mid-flight; the Counteroffensive stays on the
 // nation it was launched at (new Player.counterPushFoe); carrier kills start the long stealth bomber wait; any destroyer
 // in reach sweeps mines for a landing.
-// 30: the owner console places no building or warship for an eliminated nation.
+// 30: the owner console places no building or warship for an eliminated nation; AI nations treat teammates as allies
+// when they plan (teams mode) and drop no atom bomb whose blast touches an ally's land.
 export const PROTOCOL_VERSION = 30;
 /** Longest owner-console code a client may send (adminAuth). */
 export const ADMIN_CODE_MAX_LENGTH = 128;

@@ -99,7 +99,7 @@ import { areAllied, changeOpinion, isTraitor } from './diplomacy';
 import { doctrineActive, doctrineAdvice, doctrineCooldownLeft, doctrineSwitchCost, doctrineTicks, doctrineUnlocked, doctrineUnlockTick } from './doctrines';
 import { troopCap } from './economy';
 import { forEachInRadius } from './grid';
-import { alliancesAllowed as rulesAllowAlliances, atPeace, buildingAllowed, researchRule, treatyBetween, unitAllowed } from './rules';
+import { alliancesAllowed as rulesAllowAlliances, atPeace, buildingAllowed, researchRule, sameTeam, treatyBetween, unitAllowed } from './rules';
 import { canSpawnAt, gameSeconds, ownerBox, spawnAtFixedPoint } from './state';
 import { mainFront } from './warTarget';
 import { bestSupplyHub, hubAirCover, secondRouteSpots, supplyRiskOf, withinRailReach } from './supplylines';
@@ -916,6 +916,8 @@ function makeCtx(state: GameState, m: Memory, p: Player): Ctx {
     if (al.a === id) allies.push(al.b);
     else if (al.b === id) allies.push(al.a);
   }
+  // Teammates (teams mode) are allies for the whole game without an alliance entry.
+  for (const q of state.players) if (q.alive && sameTeam(state, id, q.id) && !allies.includes(q.id)) allies.push(q.id);
   const enemies: number[] = [];
   const neighbours: number[] = [];
   for (const q of hood.counts.keys()) {
@@ -1699,14 +1701,16 @@ function answerAllyRequests(ctx: Ctx): void {
  * Helping allies on our own, at most once per ALLY_HELP_COOLDOWN: (1) join the defence of an ally attacked by a
  * nation we border (counter-attack the aggressor), (2) share targets (attack a nation an ally is fighting, when we
  * border it and are strong enough), (3) send troops to an ally that is losing badly. Never while we fight for our
- * own survival; only for allies we like enough (helpOpinionNeeded).
+ * own survival; only for allies we like enough (helpOpinionNeeded), teammates always.
  */
 function allyDuties(ctx: Ctx): void {
   const { state, id, ai, diff } = ctx;
   if (state.tick < ai.nextHelpTick || !ctx.allies.length) return;
   if (ctx.incomingTotal > ctx.home * 0.8) return;
   const players = state.players;
-  const friends = ctx.allies.filter((a) => players[a]?.alive && !isTribe(players[a]) && state.opinion[id][a] >= helpOpinionNeeded(ctx.p) - allyTrustDiscount(state, id, a));
+  const friends = ctx.allies.filter(
+    (a) => players[a]?.alive && !isTribe(players[a]) && (sameTeam(state, id, a) || state.opinion[id][a] >= helpOpinionNeeded(ctx.p) - allyTrustDiscount(state, id, a)),
+  );
   if (!friends.length) return;
   let bestFriend = 0;
   let bestTarget = 0;
@@ -2902,14 +2906,15 @@ function maybeNuke(ctx: Ctx, silo: number): boolean {
     }
   }
   if (!target) return false;
-  // Their biggest cities, then the capital; skip spots whose blast would touch our land.
+  // Their biggest cities, then the capital; skip spots whose blast would touch our land or an ally's (a teammate's).
   const spots = buildingsOf(state, target, 'city').sort((a, b) => b.level - a.level).map((b) => b.tile);
   if (state.players[target].capital >= 0) spots.push(state.players[target].capital);
   for (const t of spots.slice(0, 4)) {
     if (state.map.owner[t] !== target || !knownTile(state, id, t)) continue; // fog: known spots only
     let ours = 0;
     forEachInRadius(state.map, t, ATOM_RADIUS, (i) => {
-      if (state.map.owner[i] === id) ours++;
+      const o = state.map.owner[i];
+      if (o === id || (o > 0 && areAllied(state, id, o))) ours++;
     });
     if (ours > 0) continue;
     if (!applyAction(state, id, { type: 'launchMissile', silo, kind: 'atomBomb', tile: t }).ok) return false;
@@ -2950,8 +2955,8 @@ function armyOf(state: GameState, id: number): number {
 
 /**
  * Once no neutral land is left to take: the neighbour this AI wants to fight next (the weakest one relative to us
- * that we could beat; non-allied ones preferred), or 0. Alliances with that neighbour are not made or renewed
- * (warlords may even break one), otherwise a map of happy allies would never end.
+ * that we could beat; non-allied ones preferred, never a teammate), or 0. Alliances with that neighbour are not made
+ * or renewed (warlords may even break one), otherwise a map of happy allies would never end.
  */
 function nextTarget(state: GameState, ai: number): number {
   const me = state.players[ai];
@@ -2968,7 +2973,7 @@ function nextTarget(state: GameState, ai: number): number {
   let best = 0;
   let bestScore = 0;
   for (const q of hood.counts.keys()) {
-    if (q === 0 || q === ai || !state.players[q]?.alive) continue;
+    if (q === 0 || q === ai || !state.players[q]?.alive || sameTeam(state, ai, q)) continue;
     const ratio = mine / Math.max(1, armyOf(state, q));
     if (ratio < need) continue;
     const s = ratio * (areAllied(state, ai, q) ? 1 : 1.5);
@@ -3126,7 +3131,7 @@ function diplomacy(ctx: Ctx): void {
       candidate = q.id;
     }
   }
-  if (candidate && bestScore > 0.6 && ctx.allies.filter((a) => !isTribe(state.players[a])).length < (ctx.coalition ? 5 : 3)) {
+  if (candidate && bestScore > 0.6 && ctx.allies.filter((a) => !isTribe(state.players[a]) && !sameTeam(state, id, a)).length < (ctx.coalition ? 5 : 3)) {
     ctx.ai.proposedTick.set(candidate, state.tick);
     applyAction(state, id, { type: 'requestAlliance', to: candidate });
   }

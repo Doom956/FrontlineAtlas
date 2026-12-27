@@ -12,6 +12,8 @@
 //   --tribes -1                  tribes per game, < 0 = the default for the map's land (setup.defaultTribeCount)
 //   --mods fastGame,peaceMinutes=4,goldMultiplier=2
 //                                game modifiers (types.Modifiers; a bare name = true)
+//   --teams 2                    teams mode with this many teams (0 = free for all, default); --decided then counts
+//                                the land of the best team
 //   --difficulty normal          easy | normal | hard | brutal
 //   --jobs 4                     parallel worker processes (1 = in this process; use 1 for tick timings)
 //   --json                       also print one JSON line per game
@@ -62,7 +64,7 @@ import { applyAction } from '../src/sim/actions';
 import { doctrineUnlockTick } from '../src/sim/doctrines';
 import { runawayLeader } from '../src/sim/allies';
 import { areAllied } from '../src/sim/diplomacy';
-import { atPeace } from '../src/sim/rules';
+import { atPeace, teamOf } from '../src/sim/rules';
 import { createGame, gameSeconds } from '../src/sim/state';
 import { seasonAt } from '../src/sim/seasons';
 import { DOCTRINE_IDS, isTribe } from '../src/sim/types';
@@ -105,6 +107,8 @@ interface Options {
   start: number;
   minutes: number;
   tribes: number;
+  /** --teams: team count, 0 = free for all */
+  teams: number;
   difficulty: Difficulty;
   jobs: number;
   json: boolean;
@@ -135,6 +139,7 @@ function parseOptions(argv: string[]): Options {
     start: 1,
     minutes: 55,
     tribes: -1,
+    teams: 0,
     difficulty: 'normal',
     jobs: 4,
     json: false,
@@ -170,6 +175,7 @@ function parseOptions(argv: string[]): Options {
       case '--start': o.start = Number(v); k++; break;
       case '--minutes': o.minutes = Number(v); k++; break;
       case '--tribes': o.tribes = Number(v); k++; break;
+      case '--teams': o.teams = Math.max(0, Number(v) || 0); k++; break;
       case '--difficulty': o.difficulty = v as Difficulty; k++; break;
       case '--jobs': o.jobs = Math.max(1, Number(v) || 1); k++; break;
       case '--json': o.json = true; break;
@@ -520,6 +526,17 @@ function borderTrench(state: GameState): number {
   return n ? sum / n : 0;
 }
 
+/** --teams: the team with the most land, its biggest nation and the team's land. */
+function teamLeader(state: GameState): { side: number; lead: number; tiles: number } {
+  const land = new Map<number, number>();
+  for (const p of state.players) if (p.alive && teamOf(state, p.id) > 0) land.set(teamOf(state, p.id), (land.get(teamOf(state, p.id)) ?? 0) + p.tiles);
+  let side = 0;
+  for (const [t, n] of land) if (!side || n > land.get(side)!) side = t;
+  let lead = 0;
+  for (const p of state.players) if (p.alive && side && teamOf(state, p.id) === side && (!lead || p.tiles > state.players[lead].tiles)) lead = p.id;
+  return { side, lead, tiles: land.get(side) ?? 0 };
+}
+
 function tileLeader(state: GameState): number {
   let best = 0;
   for (const p of state.players) {
@@ -598,6 +615,7 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
     victoryLandShare: VICTORY_LAND_SHARE,
     tribeCount: o.tribes,
     modifiers: { ...DEFAULT_MODIFIERS, ...o.mods },
+    ...(o.teams > 0 ? { mode: 'teams' as const, teamCount: o.teams } : {}),
   };
   const state = createGame(settings, world ? await loadWorldMap(world) : null);
   // --specialist: the slot is the o.slot-th AI nation (ids follow the setup: humans, AI nations, tribes).
@@ -726,6 +744,7 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
   let lastArmies: ArrayLike<number> = [];
   let lastLead = 0;
   let decidedBy = 0; // --decided: the nation holding the share and for how many samples in a row
+  let decidedSide = 0; // the same nation, or its team with --teams
   let decidedFor = 0;
   // --doctrines random: a seeded pick per nation (script-side RNG, not the game's), applied at the unlock.
   let pickSeed = (job.seed * 2654435761) >>> 0;
@@ -1115,10 +1134,12 @@ async function runGame(job: Job, o: Options): Promise<GameResult> {
       r.trench15 = borderTrench(state);
     }
     if (o.decided > 0) {
-      const lead = tileLeader(state);
-      const held = lead > 0 && state.players[lead].tiles >= o.decided * state.map.landTileCount;
-      decidedFor = held && lead === decidedBy ? decidedFor + 1 : held ? 1 : 0;
-      decidedBy = held ? lead : 0;
+      const top = o.teams > 0 ? teamLeader(state) : { side: tileLeader(state), lead: tileLeader(state), tiles: 0 };
+      if (o.teams <= 0 && top.lead > 0) top.tiles = state.players[top.lead].tiles;
+      const held = top.lead > 0 && top.tiles >= o.decided * state.map.landTileCount;
+      decidedFor = held && top.side === decidedSide ? decidedFor + 1 : held ? 1 : 0;
+      decidedSide = held ? top.side : 0;
+      decidedBy = held ? top.lead : 0;
       if (decidedFor * sampleEvery >= 60 * TICKS_PER_SECOND) break;
     }
   }
