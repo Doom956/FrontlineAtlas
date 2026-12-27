@@ -21,6 +21,7 @@ import { troopsToSend, troopSum } from '../input';
 import { addKeyLabel, el, flash, fmtRate, setClass, setText, setTip, setVisible, slider, syncSlider, type HudCtx } from './dom';
 import { iconSpan, lineIcon } from './glyph';
 import { catSpan, pixelIcon } from './pixelIcons';
+import { fitBarRows } from './barSizes';
 import { StrikeBar } from './strikeBar';
 import { QuickBar } from './quickBar';
 import { SpendPanel } from './spendPanel';
@@ -72,6 +73,7 @@ export class CommandBar {
     this.strikes.update(s, me);
     this.quick.update(s, me);
     this.spend.update(s, me);
+    fitBarRows(this.el, this.strikes.el);
     this.strikes.fit();
   }
 

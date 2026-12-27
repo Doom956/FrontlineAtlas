@@ -52,3 +52,17 @@ export function fitStrikes(levels: readonly FitLevel[], gap: number): FitResult 
   }
   return { level: last, shown: 0, hidden: n };
 }
+
+/** Two-row bar: with less room than this (px) beside the quick bar the strikes take a row of their own. */
+const THREE_BUTTONS = 140;
+
+/**
+ * The room the strikes may use in a two-row bar, at one shrink level: `beside` = what the build row leaves next to the
+ * quick bar, `row` = a whole row. A short screen keeps them beside it (at the smallest size, partly in More) and only
+ * wraps them when not even More (`more` wide) fits there.
+ */
+export function sharedRowRoom(beside: number, row: number, more: number, short: boolean, smallest: boolean): number {
+  if (beside >= (short ? more : THREE_BUTTONS)) return beside;
+  // too narrow at this size: on a short screen try the next smaller one before taking a row
+  return short && !smallest ? 0 : row;
+}

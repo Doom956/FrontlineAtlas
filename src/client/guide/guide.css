@@ -133,6 +133,20 @@
   padding-right: 8px;
 }
 
+/* beside a panel on a small window (bar.ts `tight`): text on its own line, buttons below, or the text is squeezed to
+   one word a line and the box grows over the top bar */
+.guide-bar.tight {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.guide-bar.tight .guide-text {
+  flex-basis: calc(100% - 70px);
+}
+.guide-bar.tight .guide-acts {
+  width: 100%;
+  justify-content: flex-end;
+}
+
 /* phones: text on its own line, buttons below */
 @media (max-width: 640px) {
   .guide-bar {
@@ -179,4 +193,9 @@
     width: auto;
     flex: none;
   }
+}
+
+/* lying on the aiming line on a small screen (guide/bar.ts): its place is kept, it is not drawn */
+.guide-bar.yield {
+  visibility: hidden;
 }
