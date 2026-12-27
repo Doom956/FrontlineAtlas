@@ -1,8 +1,46 @@
-// The scripted players of the multiplayer e2e checks (mp-pillars, mp-arsenal): where to start and how to get iron,
-// oil and room for a Port, an Airfield and a Factory, decided from the game state instead of luck.
-// Every function here runs INSIDE the page (page.evaluate(fn, arg)): it may only use its argument and
-// window.__borderfall (read the state; it never changes it), and returns plain data. The test dispatches the actions
-// it returns as ordinary intents, like a player clicking.
+// The scripted players of the multiplayer e2e checks (mp-pillars, mp-arsenal). They do not earn their economy by
+// play (that raced the clock and the AI): the spectator unlocks the owner console with a code made up for this run's
+// local test server and grants land, resources, troops and the buildings the later steps need. A few buildings are
+// still ordinary build orders from the players.
+// Functions marked "in the page" run inside page.evaluate / waitForFunction: they may only use their argument and
+// window.__borderfall, and return plain data.
+import { randomBytes } from 'node:crypto';
+
+/** The throwaway owner code of this run's local test server (ADMIN_CODE). Never a real one, never printed. */
+export const OWNER_CODE = randomBytes(24).toString('hex');
+
+/** Waits until `fn(arg)` is true in the page (the state a step waits for), else fails naming it. */
+export async function waitState(page, fn, arg, what, ms = 30000) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout: ms, polling: 100 });
+  } catch (e) {
+    throw new Error(`timed out: ${what} (${e.message.split('\n')[0]})`);
+  }
+}
+
+/** Waits until this client has run `n` more turns (100 ms each online): every order sent before has landed by then. */
+export async function turnsLater(page, n) {
+  const t = await page.evaluate(() => window.__borderfall.turn());
+  await waitState(page, (t) => window.__borderfall.turn() >= t, t + n, `${n} more turns`, 30000 + n * 200);
+}
+
+/** Sends an order and fails if the client itself refuses it (online the sim's own refusal only shows in the state). */
+export async function order(page, action) {
+  const r = await page.evaluate((a) => window.__borderfall.dispatch(a), action);
+  if (!r.ok) throw new Error(`${action.op ?? action.type} refused: ${r.reason}`);
+  return r;
+}
+
+/** Unlocks the owner console on a connected page on the menu (as spectate.e2e.mjs does), then closes it again. */
+export async function unlockConsole(page) {
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Shift+Backslash');
+  await page.waitForSelector('[data-test=terminal-line]:not(.hidden)');
+  await page.fill('[data-test=terminal-line] input', OWNER_CODE);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('[data-test=admin-console]:not(.hidden)', { timeout: 15000 });
+  await page.click('[data-test=admin-console] [aria-label="Close"]');
+}
 
 /**
  * Start tiles on one half of the map, best first. A start claims the free land within the map's start radius (a
@@ -151,220 +189,118 @@ export function spawnCandidates({ side, count }) {
 }
 
 /**
- * One step of a scripted player's economy: the actions to send now (the caller dispatches them in order) and what
- * it is doing. Order: an oil well on own oil, a mine on own iron, mines and wells up to `level`, then Port, Airfield
- * and Factory sites (`want`) once the land has room for them, and growth: an attack on wilderness or a tribe (never
- * another nation) toward oil, then iron, then any free land, until `land` tiles. `avoid` lists target tiles that
- * made no progress (the caller tracks them), `gap` the spacing kept from own buildings for new big buildings.
+ * Picks a start on one half of the map (spawnCandidates). If the 12 s spawn phase ends first the game places the
+ * start, which is just as good: the console grants what the start lacks.
  */
-export function economyStep({ want, level, land, avoid, gap, mineCount, attackShare, skip }) {
+export async function spawnByClick(page, side, log) {
+  const cands = await page.evaluate(spawnCandidates, { side, count: 12 });
+  if (!cands.length) throw new Error('no coastal land to spawn on');
+  const capital = () => page.evaluate(() => { const s = window.__borderfall.getState(); const p = s.players[s.humanId]; return p.spawned ? p.capital : -1; });
+  for (const c of cands) {
+    if ((await page.evaluate(() => window.__borderfall.getState().phase)) !== 'spawn') break;
+    await page.evaluate((t) => window.__borderfall.dispatch({ type: 'spawn', tile: t }), c.tile);
+    await page
+      .waitForFunction(() => { const s = window.__borderfall.getState(); return s.phase !== 'spawn' || s.players[s.humanId].spawned; }, null, { timeout: 1500, polling: 100 })
+      .catch(() => {});
+    const cap = await capital();
+    if (cap >= 0) {
+      log(side, 'start', cap, cap === c.tile ? `tier ${c.tier}` : `(not our pick ${c.tier}/${c.tile}: placed by the game)`);
+      return;
+    }
+  }
+  await waitState(page, () => { const s = window.__borderfall.getState(); return s.players[s.humanId].spawned; }, null, `${side} start`);
+  log(side, 'the game placed this start', await capital());
+}
+
+/** In the page: who we are and where. */
+function myself() {
   const s = window.__borderfall.getState();
-  const me = s.humanId;
-  const p = s.players[me];
-  const w = s.map.width;
-  const T = s.map.terrain, RES = s.map.resource, OWN = s.map.owner, B = s.map.building, COAST = s.map.coastal, FALL = s.map.fallout;
-  const SP = { small: 10, medium: 12, large: 14, huge: 15 }[s.mapClass] ?? 12;
-  const cap = p.capital;
-  const cx = cap % w, cy = Math.floor(cap / w);
-  const actions = [];
-  const notes = {};
-  if (!p.alive) return { actions, notes: { dead: true } };
-  const all = [...s.buildings.values()];
-  const mine = all.filter((b) => b.owner === me);
-  const has = (type) => mine.filter((b) => b.type === type);
-  // types ordered a moment ago: the order may not have landed yet (online it runs on the next turn), and a second
-  // order of the same type would upgrade the first building instead
-  const busy = new Set(skip ?? []);
-  const tooClose = (i, g) => all.some((b) => Math.hypot((b.tile % w) - (i % w), Math.floor(b.tile / w) - Math.floor(i / w)) < g);
-  // own tiles that can take a new building next to an own deposit of `res`, nearest the capital first
-  const depositSites = (res) => {
-    const out = [];
-    const seen = new Set();
-    for (let i = 0; i < OWN.length; i++) {
-      if (OWN[i] !== me || RES[i] !== res) continue;
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const j = i + dy * w + dx;
-        if (j < 0 || j >= OWN.length || seen.has(j) || OWN[j] !== me || T[j] <= 1 || B[j] !== 0 || FALL[j] > 0) continue;
-        seen.add(j);
-        if (tooClose(j, SP)) continue;
-        out.push([Math.hypot((j % w) - cx, Math.floor(j / w) - cy), j]);
-      }
-    }
-    return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((e) => e[1]);
-  };
-  const apart = (a, b) => Math.hypot((a % w) - (b % w), Math.floor(a / w) - Math.floor(b / w)) >= SP;
-  const wells = has('oilWell'), mines = has('mine');
-  const needWell = !wells.length, needMine = mines.length < (mineCount ?? 1);
-  // a mine first (a well costs iron, and nobody starts with any), on a site that leaves room for a well when both are
-  // missing (buildings keep SP tiles apart, and a start is not much wider than that)
-  const ws = needWell ? depositSites(2) : [];
-  const ms = needMine ? depositSites(1) : [];
-  let mt = ms.length ? ms[0] : -1, wt = ws.length ? ws[0] : -1;
-  if (mt >= 0 && wt >= 0 && !apart(mt, wt)) {
-    let pair = null;
-    for (const a of ms) {
-      const b = ws.find((x) => apart(a, x));
-      if (b !== undefined) { pair = [a, b]; break; }
-    }
-    if (pair) [mt, wt] = pair;
-    else if (mines.length) mt = -1; // one mine is enough: keep the oil site free
-    else wt = -1; // no room for both yet: the mine now, the well once the land has grown
-  }
-  if (mt >= 0 && !busy.has('mine')) actions.push({ type: 'build', building: 'mine', tile: mt });
-  if (wt >= 0 && !busy.has('oilWell')) actions.push({ type: 'build', building: 'oilWell', tile: wt });
-  notes.well = needWell ? (ws.length ? wt : -1) : -3;
-  notes.mine = needMine ? (ms.length ? mt : -1) : -3;
-  // upgrades (a build order on an own building of the same type raises it a level)
-  for (const b of [...wells, ...mines]) if (b.level < (level ?? 1) && b.buildLeft <= 0 && b.upgradeLeft <= 0 && !busy.has(b.type)) actions.push({ type: 'build', building: b.type, tile: b.tile });
-  // the big buildings, each on a free own tile `gap` from every building (coastal for the Port), nearest the capital
-  const placed = {};
-  // not before the well and the mine (unless the land has no site for them yet): a big building near the capital
-  // could take the room they need
-  const bigOk = (!needWell || ws.length === 0) && (!needMine || ms.length === 0);
-  for (const type of bigOk ? want ?? [] : []) {
-    const done = has(type);
-    if (done.length) { placed[type] = done[0].buildLeft <= 0 ? done[0].tile : -2; continue; }
-    if (busy.has(type)) { placed[type] = -2; continue; }
-    // a margin over the spacing rule first, then the rule itself (a small land may only fit them that way)
-    let best = -1;
-    for (const g of [gap ?? SP + 2, SP]) {
-      let bd = 1e9;
-      for (let i = 0; i < OWN.length; i++) {
-        if (OWN[i] !== me || T[i] <= 1 || B[i] !== 0 || FALL[i] > 0) continue;
-        if (type === 'port' && !COAST[i]) continue;
-        if (type === 'airfield' && (T[i] === 5 || T[i] === 7)) continue;
-        const d = Math.hypot((i % w) - cx, Math.floor(i / w) - cy);
-        if (d >= bd) continue;
-        if (tooClose(i, g)) continue;
-        if (actions.some((a) => a.tile !== undefined && Math.hypot((a.tile % w) - (i % w), Math.floor(a.tile / w) - Math.floor(i / w)) < g)) continue;
-        bd = d; best = i;
-      }
-      if (best >= 0) break;
-    }
-    // -1: no room yet; -2: ordered now (finished buildings are listed by tile above)
-    placed[type] = best >= 0 ? -2 : -1;
-    if (best >= 0) actions.push({ type: 'build', building: type, tile: best });
-  }
-  notes.placed = placed;
-  // growth: what to head for
-  let goal = -1, goalKind = 'land';
-  const free = (i) => OWN[i] === 0 || s.players[OWN[i]]?.personality === 'tribe';
-  const avoidSet = new Set(avoid ?? []);
-  const nearestFree = (res) => {
-    let best = -1, bd = 1e9;
-    for (let i = 0; i < RES.length; i++) {
-      if (RES[i] !== res || T[i] <= 1 || OWN[i] === me || !free(i) || avoidSet.has(i)) continue;
-      const d = Math.hypot((i % w) - cx, Math.floor(i / w) - cy);
-      if (d < bd) { bd = d; best = i; }
-    }
-    return best;
-  };
-  const needRoom = Object.values(placed).some((t) => t === -1);
-  if (needWell && wt < 0) {
-    goalKind = 'oil';
-    if (ws.length === 0) goal = nearestFree(2);
-  } else if (needMine && mt < 0) {
-    goalKind = 'iron';
-    if (ms.length === 0) goal = nearestFree(1);
-  } else if (p.tiles < (land ?? 0) || needRoom) goalKind = 'land';
-  else goalKind = 'none';
-  // the attack tile: a free (wilderness or tribe) land tile next to our border, nearest the goal (or the capital)
-  let pick = -1, pd = 1e9;
-  if (goalKind !== 'none') {
-    const gx = goal >= 0 ? goal % w : cx, gy = goal >= 0 ? Math.floor(goal / w) : cy;
-    for (let i = 0; i < OWN.length; i++) {
-      if (OWN[i] !== me) continue;
-      const x = i % w;
-      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i + w, i - w]) {
-        if (j < 0 || j >= OWN.length || OWN[j] === me || T[j] <= 1 || !free(j)) continue;
-        const d = Math.hypot((j % w) - gx, Math.floor(j / w) - gy);
-        if (d < pd) { pd = d; pick = j; }
-      }
-    }
-  }
-  // nothing free next to us (nations and water all round): a free coast across the water (the attack order sends a
-  // transport from our nearest coast)
-  if (goalKind !== 'none' && pick < 0) {
-    const gx = goal >= 0 ? goal % w : cx, gy = goal >= 0 ? Math.floor(goal / w) : cy;
-    for (let i = 0; i < OWN.length; i++) {
-      if (!COAST[i] || T[i] <= 1 || OWN[i] === me || !free(i) || avoidSet.has(i)) continue;
-      const d = Math.hypot((i % w) - gx, Math.floor(i / w) - gy);
-      if (d < pd && Math.hypot((i % w) - cx, Math.floor(i / w) - cy) < 80) { pd = d; pick = i; }
-    }
-    notes.boat = pick;
-  }
-  const infantry = p.troops.infantry;
-  const mineAtt = s.attacks.filter((a) => a.attacker === me);
-  if (pick >= 0 && infantry > 400 && mineAtt.length < 6) {
-    actions.push({ type: 'attack', tile: pick, troops: { infantry: Math.floor(infantry * (attackShare ?? 0.5)), armor: 0, artillery: 0 } });
-  }
-  // what the border touches (wilderness, tribes, nations, water) and the running attacks: for the log
-  const border = { w: 0, t: 0, n: 0, s: 0 };
-  for (let i = 0; i < OWN.length; i++) {
-    if (OWN[i] !== me) continue;
-    const x = i % w;
-    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i + w, i - w]) {
-      if (j < 0 || j >= OWN.length || OWN[j] === me) continue;
-      if (T[j] <= 1) border.s++;
-      else if (OWN[j] === 0) border.w++;
-      else if (s.players[OWN[j]]?.personality === 'tribe') border.t++;
-      else border.n++;
-    }
-  }
-  notes.border = border;
-  notes.inf = Math.round(infantry);
-  notes.att = mineAtt.map((a) => `${a.target}:${Math.round(a.troops.infantry)}`).join(' ');
-  notes.pick = pick;
-  notes.goal = goal;
-  notes.goalKind = goalKind;
-  notes.dist = goal >= 0 ? Math.round(pd * 10) / 10 : null;
-  notes.tiles = p.tiles;
-  notes.iron = Math.round(p.iron);
-  notes.oil = Math.round(p.oil);
-  notes.gold = Math.round(p.gold);
-  notes.wells = wells.map((b) => b.level);
-  notes.mines = mines.map((b) => b.level);
-  return { actions, notes };
+  const p = s.players[s.humanId];
+  return { id: p.id, capital: p.capital, tiles: p.tiles };
 }
 
 /**
- * Node side: a scripted player's economy loop state. `evaluate(fn, arg)` runs a function above in the player's page,
- * `dispatch(action)` sends an intent. A growth goal whose distance has not shrunk for `patience` steps (a defended
- * tribe, land behind water) is given up and the next one is tried.
+ * The console's grant to each player, sent by the unlocked spectator `owner`: AIs leave them alone, plenty of every
+ * resource, and a wide piece of land round the capital (room to build at the 10 tile spacing). The land stops half way
+ * to the other player, so neither takes the other's start.
  */
-export function economyDriver(label, evaluate, dispatch, log = () => {}, patience = 10) {
-  const avoid = [];
-  const sent = new Map();
-  let step = 0;
-  let goal = -1, best = 1e9, stale = 0, lastTiles = 0, flat = 0;
-  return async (opts = {}) => {
-    step++;
-    const skip = [...sent].filter(([, k]) => step - k <= 1).map(([t]) => t);
-    const r = await evaluate(economyStep, { ...opts, avoid, skip });
-    for (const a of r.actions) {
-      await dispatch(a);
-      if (a.type === 'build') sent.set(a.building, step);
+export async function grantEconomy(owner, players) {
+  const who = await Promise.all(players.map((pg) => pg.evaluate(myself)));
+  const w = await owner.evaluate(() => window.__borderfall.getState().map.width);
+  for (let k = 0; k < players.length; k++) {
+    const { id, capital } = who[k];
+    let radius = 20;
+    for (const o of who) if (o.id !== id) radius = Math.min(radius, Math.floor(Math.hypot((o.capital % w) - (capital % w), Math.floor(o.capital / w) - Math.floor(capital / w)) / 2));
+    await order(owner, { type: 'admin', op: 'aiPassive', player: id, flag: true });
+    for (const key of ['gold', 'iron', 'oil', 'science']) await order(owner, { type: 'admin', op: 'addResource', player: id, key, amount: key === 'gold' ? 1e7 : 50000 });
+    await order(owner, { type: 'admin', op: 'paintTiles', player: id, tile: capital, amount: radius });
+    await waitState(
+      players[k],
+      (min) => { const s = window.__borderfall.getState(); const p = s.players[s.humanId]; return p.iron >= 20000 && p.oil >= 20000 && p.tiles > min; },
+      who[k].tiles + 100,
+      `the console grant to player ${id}`,
+    );
+  }
+}
+
+/** Troops at home for a tank division (it takes armor, with infantry and artillery along). */
+export async function grantTroops(owner, page) {
+  const { id } = await page.evaluate(myself);
+  await order(owner, { type: 'admin', op: 'addTroops', player: id, troops: { infantry: 5000, armor: 12000, artillery: 2000 } });
+  await waitState(page, () => { const s = window.__borderfall.getState(); return s.players[s.humanId].troops.armor >= 6000; }, null, `armor for player ${id}`);
+}
+
+/**
+ * In the page: a free tile for a building of `type`, nearest the capital, 12+ tiles from every building (the rule is
+ * 10 on a small map), -1 = none. A port goes on any coast of a real sea (the console claims the tile); everything else
+ * on our own land.
+ */
+export function freeSite(type) {
+  const s = window.__borderfall.getState();
+  const me = s.humanId;
+  const { width: w, terrain: T, owner: OWN, building: B, coastal: COAST, fallout: FALL } = s.map;
+  const cap = s.players[me].capital;
+  const bs = [...s.buildings.values()].map((b) => [b.tile % w, Math.floor(b.tile / w)]);
+  const around = (i) => [i % w > 0 ? i - 1 : -1, i % w < w - 1 ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < T.length);
+  const size = new Map(); // water tile -> tiles of its sea
+  const sea = (start) => {
+    if (!size.has(start)) {
+      const seen = [start];
+      const mark = new Set(seen);
+      for (let k = 0; k < seen.length; k++) for (const j of around(seen[k])) if (T[j] <= 1 && !mark.has(j)) { mark.add(j); seen.push(j); }
+      for (const i of seen) size.set(i, seen.length);
     }
-    const n = r.notes;
-    // growth that stalls is logged with what the border touches (for the next person reading a failed run)
-    if (n.goalKind !== 'none' && n.tiles <= lastTiles) {
-      if (++flat % 5 === 0) log(label, 'land not growing', JSON.stringify(n));
-    } else flat = 0;
-    lastTiles = n.tiles;
-    if (n.goal >= 0 && n.dist !== null) {
-      if (n.goal !== goal) {
-        goal = n.goal;
-        best = n.dist;
-        stale = 0;
-      } else if (n.dist < best - 0.5) {
-        best = n.dist;
-        stale = 0;
-      } else if (++stale >= patience) {
-        avoid.push(goal);
-        log(label, `no progress toward ${n.goalKind} at ${goal} (distance ${n.dist}): trying another`);
-        goal = -1;
-      }
-    }
-    return n;
+    return size.get(start);
   };
+  const found = [];
+  for (let i = 0; i < OWN.length; i++) {
+    if (T[i] <= 1 || B[i] !== 0 || FALL[i] > 0) continue;
+    if (type === 'port' ? !COAST[i] || (OWN[i] !== me && s.players[OWN[i]]?.isHuman) : OWN[i] !== me) continue;
+    if (type === 'airfield' && (T[i] === 5 || T[i] === 7)) continue;
+    const x = i % w, y = Math.floor(i / w);
+    if (bs.some(([bx, by]) => Math.hypot(bx - x, by - y) < 12)) continue;
+    found.push([Math.hypot(x - (cap % w), y - Math.floor(cap / w)), i]);
+  }
+  found.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const hit = type === 'port' ? found.find(([, i]) => around(i).some((j) => T[j] <= 1 && sea(j) >= 300)) : found[0];
+  return hit ? hit[1] : -1;
+}
+
+/** In the page: our finished building of this type on this tile (or any tile). */
+function built({ type, tile }) {
+  const s = window.__borderfall.getState();
+  return [...s.buildings.values()].some((b) => b.owner === s.humanId && b.type === type && b.buildLeft <= 0 && (tile === undefined || b.tile === tile));
+}
+
+/**
+ * Gives the player of `page` a finished building of `type` and returns its tile: an ordinary build order of the
+ * player's own, or, with `owner` (the unlocked spectator), placed by the console at `level`.
+ */
+export async function placeBuilding(page, type, { owner, level } = {}) {
+  const tile = await page.evaluate(freeSite, type);
+  if (tile < 0) throw new Error(`no free tile for a ${type}`);
+  if (owner) await order(owner, { type: 'admin', op: 'placeBuilding', player: (await page.evaluate(myself)).id, key: type, tile, amount: level ?? 1 });
+  else await order(page, { type: 'build', building: type, tile });
+  await waitState(page, built, { type, tile }, `${owner ? 'console' : 'build order'}: ${type} at ${tile}`);
+  return tile;
 }

@@ -1,19 +1,20 @@
 // Multiplayer check of the Arsenal (round 2): production server on port 8099, two players + a spectator, two games.
 //   Game 1 (normal research, fast game, very high gold, instant building): labs, a Shift+drag box upgrade x3 through the
-//     building selection bar, then a Port, a mine and an oil well each (Arsenal items are bought with gold + iron / oil
-//     and navy items need a Port), both buy Navigation, A buys a navy fork from the Arsenal card (T, Arsenal tab,
-//     Destroyers), the other branch and a mastery without its prerequisite are refused, B researches Fortification
-//     (Research tab, science), builds a Factory and buys Mechanization and a special (Amphibious Tanks: iron only, as
-//     B may have no oil in reach); the orders are delivered after their timers.
+//     building selection bar, then a Port and a Factory, both buy Navigation, A buys a navy fork from the Arsenal card
+//     (T, Arsenal tab, Destroyers), the other branch and a mastery without its prerequisite are refused, B researches
+//     Fortification (Research tab, science) and buys Mechanization and a special (Amphibious Tanks); the orders are
+//     delivered after their timers.
 //   Game 2 (every tech unlocked): variant warships (carrier, submarine, destroyer, battleship), a tank division, recon
 //     flights, a strategic mission with a carrier at sea, minefields around ports.
 // Hashes must match on all three clients in both games, and no console errors.
+// The economy is granted through the owner console by the spectator (scripted.mjs), with a code made up for this run;
+// the labs and Factories are the players' own build orders.
 //   npm run build && node tests/e2e/mp-arsenal.e2e.mjs      Screenshots: /tmp/borderfall-shots/arsenal-mp-*.png
 import { spawn, execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { economyDriver, spawnCandidates } from './scripted.mjs';
+import { grantEconomy, grantTroops, order, OWNER_CODE, placeBuilding, spawnByClick, turnsLater, unlockConsole, waitState } from './scripted.mjs';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -72,28 +73,6 @@ async function setName(page, name) {
 async function waitGame(page, timeout = 30000) {
   await page.waitForFunction(() => !!window.__borderfall.mp() && window.__borderfall.turn() >= 0 && !document.querySelector('.menu:not(.hidden)'), null, { timeout });
 }
-async function spawnByClick(page, side) {
-  // the best start on our half: oil, iron and a coast inside the first territory if the map has such a spot
-  // (scripted.mjs spawnCandidates), so the economy needs no lucky conquest
-  const cands = await page.evaluate(spawnCandidates, { side, count: 12 });
-  if (!cands.length) fail('no coastal land to spawn on');
-  for (const c of cands) {
-    if ((await page.evaluate(() => window.__borderfall.getState().phase)) !== 'spawn') {
-      log(side, 'the spawn phase ended before our pick: the game placed this start');
-      return;
-    }
-    await page.evaluate((t) => window.__borderfall.dispatch({ type: 'spawn', tile: t }), c.tile);
-    for (let k = 0; k < 8; k++) {
-      await sleep(300);
-      const cap = await page.evaluate(() => { const s = window.__borderfall.getState(); const p = s.players[s.humanId]; return p.spawned ? p.capital : -1; });
-      if (cap >= 0) {
-        log(side, 'start', cap, cap === c.tile ? `tier ${c.tier}` : `(not our pick ${c.tier}/${c.tile}: placed by the game)`);
-        return;
-      }
-    }
-  }
-  fail('could not spawn');
-}
 /**
  * After a hash mismatch: the host pauses, the clients settle on one turn, and each state's top-level parts (and each
  * player's fields) are fingerprinted, so the report names what differs.
@@ -135,25 +114,6 @@ async function compareHashes(pages, minCommon = 3) {
   return common.map(Number).sort((a, b) => a - b);
 }
 const dispatch = (page, action) => page.evaluate((a) => window.__borderfall.dispatch(a), action);
-/** A tile of ours 12+ tiles from every building (anyone's: the rule is 10 on a small map), nearest the capital; coastal ones for ports. */
-const site = (page, coastal, minGap = 12) =>
-  page.evaluate(({ coastal, minGap }) => {
-    const s = window.__borderfall.getState();
-    const me = s.humanId;
-    const w = s.map.width;
-    const cap = s.players[me].capital;
-    const bs = [...s.buildings.values()].map((b) => [b.tile % w, Math.floor(b.tile / w)]);
-    let best = -1, bd = 1e9;
-    for (let i = 0; i < s.map.owner.length; i++) {
-      if (s.map.owner[i] !== me || s.map.terrain[i] <= 1 || s.map.building[i] !== 0 || s.map.fallout[i] > 0) continue;
-      if (coastal && !s.map.coastal[i]) continue;
-      const x = i % w, y = Math.floor(i / w);
-      if (bs.some(([bx, by]) => Math.hypot(bx - x, by - y) < minGap)) continue;
-      const d = Math.hypot(x - (cap % w), y - Math.floor(cap / w));
-      if (d < bd) { bd = d; best = i; }
-    }
-    return best;
-  }, { coastal, minGap });
 const ownBuildings = (page) =>
   page.evaluate(() => {
     const s = window.__borderfall.getState();
@@ -201,9 +161,10 @@ async function lobby(rules, toggles) {
   await B.page.waitForSelector('[data-test=lobby-players] li:nth-child(2)');
   await A.page.click('[data-test=mp-start]');
   await Promise.all([waitGame(A.page), waitGame(B.page)]);
-  await Promise.all([spawnByClick(A.page, 'left'), spawnByClick(B.page, 'right')]);
+  await Promise.all([spawnByClick(A.page, 'left', log), spawnByClick(B.page, 'right', log)]);
   const C = await newClient('C');
   await setName(C.page, 'Cy');
+  await unlockConsole(C.page);
   await C.page.fill('[data-test=mp-code]', code);
   await C.page.click('[data-test=mp-watch]');
   await waitGame(C.page);
@@ -259,41 +220,17 @@ async function orderShip(label, pg, port, variant) {
   }
   return false;
 }
-/** A scripted player's economy (scripted.mjs economyStep): one step per call. */
-const driverFor = (c) => economyDriver(c.label, (fn, arg) => c.page.evaluate(fn, arg), (a) => dispatch(c.page, a), log);
-
 let exitCode = 0;
 try {
-  await startServer(PORT, { PUBLIC_START_SECONDS: '60', FIXED_SEED: process.env.FIXED_SEED ?? '12' });
+  await startServer(PORT, { PUBLIC_START_SECONDS: '60', FIXED_SEED: process.env.FIXED_SEED ?? '12', ADMIN_CODE: OWNER_CODE });
 
   // ================================================================ game 1: research, Shift-select upgrade
   {
     const { A, B, C } = await lobby(['Very high', 'Instant', '×3', ['Game speed', 'Fast']], []);
     log('game 1 playing', JSON.stringify(await me(A.page)));
-    // a lab each (online, a build lands when its turn runs: slower on a busy machine; an order that never lands is
-    // sent again). First a mine and an oil well, and growth (attacks on wilderness and tribes only) until the land has
-    // room for the lab, the Port and the Factory: buildings keep 10 tiles apart on a small map (scripted.mjs)
-    const drivers = [driverFor(A), driverFor(B)];
-    for (let k = 0; k < 60; k++) {
-      const n = await Promise.all(drivers.map((d) => d({ want: ['lab'], level: 5, land: 600 })));
-      if (k % 5 === 0) log('growing', JSON.stringify(n));
-      if (n.every((x) => x.tiles >= 600 && x.placed.lab >= 0)) break;
-      await sleep(3000);
-    }
-    const hasLab = async (pg) => (await ownBuildings(pg)).some((b) => b.type === 'lab' && b.left <= 0);
-    for (const pg of [A.page, B.page]) {
-      for (let attempt = 0; attempt < 3 && !(await hasLab(pg)); attempt++) {
-        const t = await site(pg, false);
-        const r = await dispatch(pg, { type: 'build', building: 'lab', tile: t });
-        log('lab site', t, JSON.stringify(r));
-        if (!r.ok) fail(`lab: ${r.reason}`);
-        for (let k = 0; k < 20 && !(await hasLab(pg)); k++) await sleep(1000);
-      }
-    }
-    if (!(await hasLab(A.page)) || !(await hasLab(B.page))) {
-      const dump = await Promise.all([A.page, B.page].map(async (pg) => ({ b: await ownBuildings(pg), turn: await pg.evaluate(() => window.__borderfall.turn()), ev: await pg.evaluate(() => window.__borderfall.getState().events.slice(-6).map((e) => e.message)) })));
-      fail(`labs not built: ${JSON.stringify(dump)}`);
-    }
+    // land and resources from the console, then a lab each as the players' own build order
+    await grantEconomy(C.page, [A.page, B.page]);
+    for (const pg of [A.page, B.page]) log('lab', await placeBuilding(pg, 'lab'));
     // ---- A: Shift+drag a box over its lab and capital city, then Upgrade x3 on the selection bar
     const before = await ownBuildings(A.page);
     const lab = before.find((b) => b.type === 'lab');
@@ -310,7 +247,8 @@ try {
       const pad = 30;
       return { x0: Math.min(sc[0].x, sc[1].x) - pad, y0: Math.min(sc[0].y, sc[1].y) - pad, x1: Math.max(sc[0].x, sc[1].x) + pad, y1: Math.max(sc[0].y, sc[1].y) + pad };
     }, lab.tile);
-    await sleep(400);
+    // the camera moved: two frames so the screen matches it
+    await A.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const inside = (x, y) => x >= 4 && y >= 60 && x <= W - 4 && y <= H - 120;
     if (!inside(box.x0, box.y0) || !inside(box.x1, box.y1)) log('note: box partly off the map area', JSON.stringify(box));
     await A.page.keyboard.down('Shift');
@@ -337,74 +275,32 @@ try {
     if (labAfter.level < lab.level + 3) fail(`Shift-select upgrade x3 did not raise the lab 3 levels (${lab.level} -> ${labAfter.level})`);
     // B orders the same action raw (its lab x3)
     const bLab = (await ownBuildings(B.page)).find((b) => b.type === 'lab');
-    const rb = await dispatch(B.page, { type: 'upgradeBuildings', tiles: [bLab.tile], levels: 3 });
-    if (!rb.ok) fail(`B upgradeBuildings: ${rb.reason}`);
+    await order(B.page, { type: 'upgradeBuildings', tiles: [bLab.tile], levels: 3 });
+    await waitState(B.page, ({ tile, level }) => [...window.__borderfall.getState().buildings.values()].some((b) => b.tile === tile && b.level >= level), { tile: bLab.tile, level: bLab.level + 3 }, "B's lab upgrade");
     await Promise.all([A.page.keyboard.press('Escape')]);
 
-    // ---- Arsenal items are bought with gold + iron / oil (navy items need a Port): a Port, a mine and an oil well each
-    const geo = (pg) =>
-      pg.evaluate(() => {
-        const s = window.__borderfall.getState();
-        const me = s.humanId;
-        let tiles = 0, coast = 0, iron = 0, oil = 0;
-        for (let i = 0; i < s.map.owner.length; i++) {
-          if (s.map.owner[i] !== me) continue;
-          tiles++;
-          if (s.map.coastal[i] && s.map.terrain[i] > 1) coast++;
-          if (s.map.resource[i] === 1) iron++;
-          if (s.map.resource[i] === 2) oil++;
-        }
-        return { tiles, coast, iron, oil, alive: s.players[me].alive, buildings: [...s.buildings.values()].filter((b) => b.owner === me).map((b) => `${b.type}:${b.level}`) };
-      });
-    log('geo A', JSON.stringify(await geo(A.page)), 'B', JSON.stringify(await geo(B.page)));
-    const hasPort = async (pg) => (await ownBuildings(pg)).some((b) => b.type === 'port' && b.left <= 0);
+    // ---- Arsenal items are bought with gold + iron / oil (granted above) and navy items need a Port: a Port each from
+    // the console, B's Factory as its own build order
+    for (const pg of [A.page, B.page]) await placeBuilding(pg, 'port', { owner: C.page });
+    await placeBuilding(B.page, 'factory');
     // B researches Fortification meanwhile (Research tab: science, one at a time)
-    let r = await dispatch(B.page, { type: 'research', tech: 'fortification' });
-    if (!r.ok) fail(`B fortification: ${r.reason}`);
-    // Navigation 300 iron each, Destroyers A 300 iron + 700 oil; B Mechanization 300 + Amphibious Tanks 2000 iron
-    const want = { A: { iron: 700, oil: 800 }, B: { iron: 2800, oil: 0 } };
-    const hasFactory = async (pg) => (await ownBuildings(pg)).some((b) => b.type === 'factory' && b.left <= 0);
-    let loops = 0;
-    const t0 = Date.now();
-    while (Date.now() - t0 < 360000) {
-      // mines and wells to level 5 (instant building), a Port and a Factory each as soon as the land has room
-      // (A needs the Factory when its land has no oil: it then buys the tank path instead of the navy path)
-      const steps = await Promise.all(drivers.map((d) => d({ want: ['port', 'factory'], level: 5 })));
-      if (++loops % 10 === 1) log('economy steps', JSON.stringify(steps));
-      const [ma, mb] = [await me(A.page), await me(B.page)];
-      // A without oil after ~40 rounds buys the iron-only tank path instead (some starts have no reachable oil)
-      const aReady = ma.oil >= want.A.oil ? ma.iron >= want.A.iron : loops > 40 && ma.iron >= 1500 && (await hasFactory(A.page));
-      if (aReady && mb.iron >= want.B.iron && mb.oil >= want.B.oil && (await hasPort(A.page)) && (await hasPort(B.page)) && (await hasFactory(B.page))) break;
-      await sleep(3000);
-    }
+    await order(B.page, { type: 'research', tech: 'fortification' });
     log('A', JSON.stringify(await me(A.page)), 'B', JSON.stringify(await me(B.page)));
-    // the fork A buys from its card: Destroyers (navy, needs oil) or, with no oil, Light Tanks (armor, iron only)
-    const navyFork = (await me(A.page)).oil >= want.A.oil;
-    const fork = navyFork ? 'destroyers' : 'lightTanks';
-    const otherBranch = navyFork ? 'submarines' : 'heavyTanks';
-    const lockedAfter = navyFork ? ['submarines', 'navalMastery', 'carriers'] : ['heavyTanks', 'armorMastery', 'siegeTanks'];
-    log('A buys', fork, navyFork ? '(navy path)' : '(armor path: no oil on its land)');
-    if (!(await hasPort(A.page)) || !(await hasPort(B.page)) || !(await hasFactory(B.page))) fail(`no finished Port (A or B): ${JSON.stringify(await geo(A.page))} ${JSON.stringify(await geo(B.page))}`);
+    // the fork A buys from its card, what it then locks out
+    const fork = 'destroyers';
+    const otherBranch = 'submarines';
+    const lockedAfter = ['submarines', 'navalMastery', 'carriers'];
     await waitFor(async () => (await me(B.page)).techs.includes('fortification'), 90000, 'B fortification');
     // the old research action on an Arsenal item is refused (bought instead): nothing changes
-    await dispatch(A.page, { type: 'research', tech: 'navigation' });
-    await sleep(1500);
+    await order(A.page, { type: 'research', tech: 'navigation' });
+    await turnsLater(A.page, 15);
     if ((await me(A.page)).researching === 'navigation') fail('research on an Arsenal item (Navigation) was accepted');
     // both buy Navigation (iron only), delivered after its timer
-    for (const pg of [A.page, B.page]) {
-      r = await dispatch(pg, { type: 'procure', tech: 'navigation' });
-      if (!r.ok) fail(`procure navigation: ${r.reason}`);
-    }
-    await sleep(1500);
+    for (const pg of [A.page, B.page]) await order(pg, { type: 'procure', tech: 'navigation' });
+    for (const pg of [A.page, B.page]) await waitFor(async () => { const m = await me(pg); return m.procuring.includes('navigation') || m.techs.includes('navigation'); }, 15000, 'Navigation on order');
     log('orders A / B', JSON.stringify((await me(A.page)).procuring), JSON.stringify((await me(B.page)).procuring));
     await waitFor(async () => (await me(A.page)).techs.includes('navigation') && (await me(B.page)).techs.includes('navigation'), 90000, 'navigation delivered');
     log('A', JSON.stringify(await me(A.page)));
-    if (!navyFork) {
-      if (!(await hasFactory(A.page))) fail('A has no oil and no Factory: it can buy neither path');
-      r = await dispatch(A.page, { type: 'procure', tech: 'mechanization' });
-      if (!r.ok) fail(`A mechanization: ${r.reason}`);
-      await waitFor(async () => (await me(A.page)).techs.includes('mechanization'), 90000, 'A Mechanization delivered');
-    }
     // A buys its fork from its Arsenal card: T opens the panel, the Arsenal tab, click the card, then confirm
     await A.page.mouse.move(W / 2, H / 2);
     await A.page.keyboard.press('KeyT');
@@ -427,8 +323,8 @@ try {
     // the other branch and a mastery without its prerequisite are refused
     // (online, dispatch only queues the order: the sim refuses it when the turn runs, so check the state after)
     for (const tech of lockedAfter) {
-      await dispatch(A.page, { type: 'procure', tech });
-      await sleep(1500);
+      await order(A.page, { type: 'procure', tech });
+      await turnsLater(A.page, 15);
       const m = await me(A.page);
       log(`A orders ${tech}: on order ${m.procuring.join(',')}`);
       if (m.procuring.includes(tech) || m.techs.includes(tech)) fail(`${tech} was accepted (the fork / mastery lock did not hold)`);
@@ -437,20 +333,18 @@ try {
     // Metallurgy only if its auto research got there first (that depends on how fast the machine runs the steps
     // before it); if not, B picks it by hand now (its science saved up meanwhile)
     if (!(await me(B.page)).techs.includes('metallurgy')) {
-      r = await dispatch(B.page, { type: 'research', tech: 'metallurgy' });
-      if (!r.ok) fail(`B metallurgy: ${r.reason}`);
+      await order(B.page, { type: 'research', tech: 'metallurgy' });
       await waitFor(async () => (await me(B.page)).techs.includes('metallurgy'), 90000, 'B metallurgy');
       log('B researched Metallurgy (Mechanization needs it)');
     }
     // B buys Mechanization (armor unlock, needs a Factory), then a special: Amphibious Tanks (Mechanization + Navigation)
-    r = await dispatch(B.page, { type: 'procure', tech: 'mechanization' });
-    if (!r.ok) fail(`B mechanization: ${r.reason}`);
+    await order(B.page, { type: 'procure', tech: 'mechanization' });
+    await waitFor(async () => { const m = await me(B.page); return m.procuring.includes('mechanization') || m.techs.includes('mechanization'); }, 15000, 'Mechanization on order');
     await waitFor(async () => (await me(B.page)).techs.includes('mechanization'), 90000, 'Mechanization delivered');
-    r = await dispatch(B.page, { type: 'procure', tech: 'amphibiousTanks' });
-    if (!r.ok) fail(`B amphibiousTanks: ${r.reason}`);
+    await order(B.page, { type: 'procure', tech: 'amphibiousTanks' });
     await waitFor(async () => (await me(B.page)).procuring.includes('amphibiousTanks'), 15000, 'Amphibious Tanks on order');
     // let the clients settle on the same turn, then compare what each sees
-    await sleep(3000);
+    await turnsLater(A.page, 30);
     {
       const ids0 = { a: (await me(A.page)).id, b: (await me(B.page)).id };
       // clients run the same turns a moment apart: read again until they agree (a real desync never does)
@@ -468,7 +362,7 @@ try {
     await sleep(800);
     await shot(A.page, 'g1-arsenal-delivered');
     await A.page.keyboard.press('Escape');
-    await sleep(3000);
+    await turnsLater(A.page, 30);
     const ids = { a: (await me(A.page)).id, b: (await me(B.page)).id };
     let views = [];
     for (let k = 0; k < 15; k++) {
@@ -492,37 +386,23 @@ try {
   {
     const { A, B, C } = await lobby(['Very high', 'Instant', 'All unlocked'], []);
     log('game 2 playing');
-    // a mine and an oil well, then Port, Airfield and Factory; the land grows until there is room (scripted.mjs)
-    const want = ['port', 'airfield', 'factory'];
-    const drivers = [driverFor(A), driverFor(B)];
-    const ready = (n) => n.wells.length > 0 && n.mines.length > 0 && want.every((k) => n.placed[k] >= 0) && n.iron > 900 && n.oil > 400;
-    const t0 = Date.now();
-    let notes = [];
-    for (let k = 0; Date.now() - t0 < 300000; k++) {
-      notes = await Promise.all(drivers.map((d) => d({ want, level: 5 })));
-      if (k % 10 === 0) log('economy', JSON.stringify(notes));
-      if (ready(notes[0]) && (ready(notes[1]) || Date.now() - t0 > 200000)) break;
-      await sleep(3000);
-    }
-    log('economy', JSON.stringify(notes));
+    // land and resources from the console, the Factory as each player's own build order, Port and Airfield placed
+    await grantEconomy(C.page, [A.page, B.page]);
     const sites = {};
     for (const [label, pg] of [['A', A.page], ['B', B.page]]) {
-      const r = {};
-      for (const k of want) r[k] = (await ownBuildings(pg)).find((b) => b.type === k && b.left <= 0)?.tile ?? -1;
-      sites[label] = r;
+      const factory = await placeBuilding(pg, 'factory');
+      const port = await placeBuilding(pg, 'port', { owner: C.page, level: 5 });
+      const airfield = await placeBuilding(pg, 'airfield', { owner: C.page, level: 5 });
+      sites[label] = { port, airfield, factory };
     }
     log('built', JSON.stringify(sites));
-    if (sites.A.port < 0 || sites.A.airfield < 0 || sites.A.factory < 0) fail('A could not place port/airfield/factory');
     const orders = { A: ['carrier', 'submarine'], B: ['destroyer', 'battleship'] };
     log('resources before the ship orders', JSON.stringify(await Promise.all([A.page, B.page].map((pg) => pg.evaluate(() => { const s = window.__borderfall.getState(); const p = s.players[s.humanId]; return [Math.round(p.gold), Math.round(p.iron), Math.round(p.oil)]; })))));
     for (const [label, pg] of [['A', A.page], ['B', B.page]]) {
       const r = sites[label];
-      if (r.port >= 0) for (const v of orders[label]) await orderShip(label, pg, r.port, v);
-      if (r.airfield >= 0) {
-        await dispatch(pg, { type: 'buildAircraft', airfield: r.airfield, kind: 'bomber' });
-        await dispatch(pg, { type: 'buildAircraft', airfield: r.airfield, kind: 'fighter' });
-      }
-      await dispatch(pg, { type: 'setArmyMix', armor: 0.5, artillery: 0.1 });
+      for (const v of orders[label]) if (!(await orderShip(label, pg, r.port, v))) log(label, `the ${v} order never showed`);
+      for (const kind of ['bomber', 'fighter']) await order(pg, { type: 'buildAircraft', airfield: r.airfield, kind });
+      await order(pg, { type: 'setArmyMix', armor: 0.5, artillery: 0.1 });
     }
     // A's ordered ships, seen at least once (a lone new submarine can be sunk by AI destroyers before the check below)
     const seenA = seenShips.A;
@@ -532,7 +412,9 @@ try {
     }
     log('A ships seen', [...seenA].join(','));
     for (const [label, pg] of [['A', A.page], ['B', B.page]]) {
-      if (sites[label].factory >= 0) log(label, 'tank', JSON.stringify(await dispatch(pg, { type: 'buildTankDivision', tile: sites[label].factory })));
+      await grantTroops(C.page, pg);
+      log(label, 'tank', JSON.stringify(await order(pg, { type: 'buildTankDivision', tile: sites[label].factory })));
+      await waitState(pg, () => { const s = window.__borderfall.getState(); const mine = (u) => u.owner === s.humanId && u.type === 'tankDivision'; return s.units.some(mine) || (s.unitQueue ?? []).some(mine); }, null, `${label}'s tank division`);
     }
     // recon over the other capital, from each airfield
     // the nearest land of another nation (a capital if one is near) within recon reach (90 tiles) of the airfield
@@ -559,16 +441,16 @@ try {
     const foeB = await capOf(B.page, sites.B.airfield);
     log('recon targets', foeA, foeB);
     if (foeA < 0) fail('no foreign land within recon reach of A');
-    const reconA = await dispatch(A.page, { type: 'reconFlight', airfield: sites.A.airfield, tile: foeA });
-    const reconB = sites.B.airfield >= 0 ? await dispatch(B.page, { type: 'reconFlight', airfield: sites.B.airfield, tile: foeB }) : { ok: false, reason: 'no airfield' };
-    log('recon A', JSON.stringify(reconA), 'B', JSON.stringify(reconB));
-    if (!reconA.ok) fail(`A recon: ${reconA.reason}`);
-    await sleep(8000);
+    await order(A.page, { type: 'reconFlight', airfield: sites.A.airfield, tile: foeA });
+    if (foeB >= 0) await order(B.page, { type: 'reconFlight', airfield: sites.B.airfield, tile: foeB });
+    // fighters can shoot the plane down on the way (B's fly too): that also shows the order landed and the plane flew
+    await waitState(A.page, () => { const s = window.__borderfall.getState(); return s.units.some((u) => u.owner === s.humanId && u.type === 'reconPlane') || (s.arsenal?.reveals ?? []).some((r) => (r.owner ?? r.viewer) === s.humanId) || s.events.some((e) => e.players?.includes(s.humanId) && e.message.includes('shot down a recon plane of')); }, null, "A's recon flight");
     // A sends its wing on a strategic mission (bombers may fly from the carrier when it is closer)
-    const mis = await dispatch(A.page, { type: 'setAirMission', airfield: sites.A.airfield, mission: 'strategic', target: foeA, refill: true });
-    log('A strategic mission', JSON.stringify(mis));
-    if (!mis.ok) fail(`A strategic mission: ${mis.reason}`);
-    await sleep(10000);
+    await order(A.page, { type: 'setAirMission', airfield: sites.A.airfield, mission: 'strategic', target: foeA, refill: true });
+    // (air.wings holds every nation's wings: only A's own, on this airfield, counts)
+    await waitState(A.page, (af) => { const s = window.__borderfall.getState(); return s.air?.wings?.some((w) => w.owner === s.humanId && w.tile === af && w.mission === 'strategic') ?? false; }, sites.A.airfield, "A's strategic mission");
+    // the recon plane may be home or gone by the check below: its flight was checked above
+    await turnsLater(A.page, 100);
     const units = await A.page.evaluate(() => {
       const s = window.__borderfall.getState();
       const by = {};
@@ -592,14 +474,13 @@ try {
     if (!has('/submarine') && !seenA.has('submarine')) fail('A never had a submarine');
     if (!has('/submarine')) log('A submarine lost after it was built', JSON.stringify(units.sunk));
     if (!has('tankDivision')) fail('A has no tank division');
-    if (!units.revealOwners.includes(aId) && !has('reconPlane')) fail('A recon plane neither flying nor revealing');
     if (units.mines < 1) fail('no minefield (port of a Naval Mines holder)');
     await shot(A.page, 'g2-a');
     await shot(B.page, 'g2-b');
     await shot(C.page, 'g2-spectator');
     const common = await compareHashes([A.page, B.page, C.page], 10);
     log(`game 2: hashes agree on ${common.length} turns (${common[0]}..${common[common.length - 1]})`);
-    await sleep(15000);
+    await turnsLater(A.page, 150);
     const common2 = await compareHashes([A.page, B.page, C.page], 10);
     if (common2[common2.length - 1] <= common[common.length - 1]) fail('no new common hashes');
     const desync = await Promise.all([A.page, B.page, C.page].map((p) => p.evaluate(() => window.__borderfall.mp().desync)));
